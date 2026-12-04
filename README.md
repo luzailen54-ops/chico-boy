@@ -45,6 +45,21 @@ Guía con instrucciones y límites: [docs/pos.md](docs/pos.md). Las pruebas no c
 - Migración de inventario inicial con detección automática de separador y columnas, creación opcional de productos faltantes, opciones de sumar/reemplazar/conservar existencias, descripción, precio, costo y almacén, con aplicación atómica y asiento inicial; [guía de migración](docs/migrar-inventario.md).
 - Catálogo público, carrito, pedidos y WhatsApp conservados. Los pedidos del catálogo no son ventas y no descuentan existencias.
 
+## Preparación inicial en DigitalOcean / Docker
+
+El contenedor incluye las migraciones y las herramientas de administración, sin depender del iniciador Windows. Con PostgreSQL conectado y `BETTER_AUTH_URL` apuntando al dominio HTTPS real, abre Console del servicio web y ejecuta:
+
+```sh
+npm run cloud:status
+npm run cloud:setup
+```
+
+`cloud:status` solo consulta conexión, tablas de usuarios, historial, migraciones pendientes y cantidad de administradores. No muestra credenciales. `cloud:setup` aplica migraciones Prisma, prepara roles y, si todavía no existe un Superadministrador, pide nombre, correo, contraseña y confirmación. La contraseña está oculta y admite 6 a 128 caracteres. Se prepara sucursal, almacén y caja principal, habilitando los módulos del POS; no se crean productos ni ventas ficticias. Si ya existe un Superadministrador, conserva su contraseña y configuración y no pide otra.
+
+En siguientes actualizaciones: respaldo verificado, despliegue de la versión probada, `npm run cloud:migrate` durante la ventana de mantenimiento y verificación de acceso/POS. El arranque web no aplica migraciones ni crea cuentas automáticamente. Las herramientas rechazan historial local, tablas de usuarios sin historial Prisma, migraciones incompletas o archivos de migración modificados: una base importada de Windows requiere conciliación controlada; estos comandos no sustituyen esa migración. No se ofrece borrado ni reset de base.
+
+PostgreSQL y archivos de medios/importaciones/respaldos deben usar almacenamiento persistente. La imagen Docker no proporciona por sí sola persistencia de archivos en App Platform. La recuperación Windows no funciona dentro del contenedor; el procedimiento de recuperación del servidor debe prepararse aparte. Las variables de secretos se administran en DigitalOcean, nunca en Git.
+
 ## Datos y respaldos locales
 
 La carpeta **`.local`** contiene PostgreSQL, fotografías y configuración privada. **No la borres ni publiques su contenido.** El archivo `ACCESO-LOCAL.txt` también es privado.

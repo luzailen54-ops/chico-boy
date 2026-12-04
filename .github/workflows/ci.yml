@@ -34,3 +34,23 @@ jobs:
       - run: npm run db:generate
       - run: npm test -- --maxWorkers=2
       - run: npm run build
+      - name: Verificar preparación de una base nueva
+        run: node --import tsx scripts/verify-cloud-tools.mjs
+
+  container:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construir contenedor de producción
+        run: docker build --tag chico-boy-ci .
+      - name: Comprobar herramientas dentro de la imagen
+        run: >-
+          docker run --rm --entrypoint node chico-boy-ci
+          --import tsx --input-type=module -e
+          "import {existsSync} from 'node:fs';
+          import './src/modules/identity/bootstrap.ts';
+          for(const p of ['scripts/cloud.mjs','prisma/schema.prisma','prisma/seed.ts','node_modules/prisma/build/index.js'])
+          if(!existsSync(p)) throw Error('Falta herramienta: '+p);
+          console.log('Herramientas de administración disponibles');"

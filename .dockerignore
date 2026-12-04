@@ -59,3 +59,4 @@ work-check/
 *.key
 chico-boy-recuperacion*.txt
 recovery-cli-test.json
+src/generated/
