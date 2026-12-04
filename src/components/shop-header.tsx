@@ -1,0 +1,2 @@
+import Link from "next/link";
+export function ShopHeader() { return <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 border-b border-white/15 px-6 py-6"><Link href="/" className="text-lg font-black">CHICO BOY<span className="block text-xs font-medium tracking-[.22em] text-yellow-400">BARBER SUPPLY</span></Link><nav className="flex gap-6 text-sm"><Link href="/catalogo">Catálogo</Link><Link href="/carrito" className="text-yellow-400">Mi pedido</Link><Link href="/login" className="text-zinc-400">Administración</Link></nav></header>; }

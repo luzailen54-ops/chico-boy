@@ -1,0 +1,36 @@
+CHICO BOY — POS LOCAL
+
+PARA ABRIR
+1. Si la aplicación estaba abierta, cierra su ventana con Ctrl+C.
+2. Haz doble clic en INICIAR-CHICO-BOY.cmd. Espera a que indique LISTO.
+3. Abre http://localhost:3000/login si no se abre el navegador.
+4. El acceso está en ACCESO-LOCAL.txt. Mantén ese archivo privado.
+
+PARA EMPEZAR
+1. Empresa y cajas: configura los datos del negocio.
+2. Productos o Importar / exportar: carga marcas, categorías y productos.
+3. Si vienes de otro sistema: Inventario > Importar inventario de otro sistema.
+   Carga código del producto, cantidades y costos; revisa y confirma en un almacén sin historial.
+   Guía: docs/migrar-inventario.md
+   Para compras nuevas: Entradas de mercancía, proveedor, referencia, cantidades y costos.
+   Si tenías existencias anteriores sin costo, define primero su costo real.
+4. Caja / POS: abre caja con el fondo inicial, agrega productos y cobra.
+5. Imprime el comprobante interno desde la pantalla de la venta.
+6. Al cerrar la jornada, cuenta el efectivo incluido el fondo y cierra caja.
+7. Reportes: consulta ventas, entradas, inventario al costo y a la venta,
+   productos, conteo, negativos y arqueos. Puedes descargar CSV.
+8. Contabilidad interna: revisa los asientos automáticos iniciales.
+
+GUÍA COMPLETA: docs/pos.md
+
+LÍMITES DE ESTA ENTREGA
+Los comprobantes son internos, SIN VALOR FISCAL. No emite NCF ni e-CF.
+Faltan devoluciones, anulaciones, retiros y gastos de caja, gestión visual
+completa de usuarios y contabilidad completa, entre otros módulos.
+No retires efectivo durante una sesión; cierra la caja antes.
+Varias cajas y sucursales están modeladas; conectar otros equipos requiere
+un despliegue compartido. Un negocio utiliza su propia base de datos.
+
+Mantén abierta la ventana mientras usas la aplicación. Ctrl+C la detiene.
+Los datos y fotografías se conservan en .local. No borres esa carpeta.
+Para respaldar, detén la aplicación y copia toda la carpeta chico-boy.

@@ -1,0 +1,86 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-app/types/**/*.ts",
+    ".next-app/dev/types/**/*.ts",
+    ".next-imports/types/**/*.ts",
+    ".next-imports/dev/types/**/*.ts",
+    ".next-pos/types/**/*.ts",
+    ".next-pos/dev/types/**/*.ts",
+    ".next-ui/types/**/*.ts",
+    ".next-ui/dev/types/**/*.ts",
+    ".next-stock/types/**/*.ts",
+    ".next-stock/dev/types/**/*.ts",
+    ".next-stock-prices/types/**/*.ts",
+    ".next-stock-prices/dev/types/**/*.ts",
+    ".next-codigos/types/**/*.ts",
+    ".next-codigos/dev/types/**/*.ts",
+    ".next-descripcion/types/**/*.ts",
+    ".next-descripcion/dev/types/**/*.ts",
+    ".next-flexible/types/**/*.ts",
+    ".next-flexible/dev/types/**/*.ts",
+    ".next-revision/types/**/*.ts",
+    ".next-revision/dev/types/**/*.ts",
+    ".next-carga/types/**/*.ts",
+    ".next-carga/dev/types/**/*.ts",
+    ".next-precios/types/**/*.ts",
+    ".next-precios/dev/types/**/*.ts",
+    ".next-pagos/types/**/*.ts",
+    ".next-pagos/dev/types/**/*.ts",
+    ".next-cuadres/types/**/*.ts",
+    ".next-cuadres/dev/types/**/*.ts",
+    ".next-inventario-completo/types/**/*.ts",
+    ".next-inventario-completo/dev/types/**/*.ts",
+    ".next-catalogo-masivo/types/**/*.ts",
+    ".next-catalogo-masivo/dev/types/**/*.ts",
+    ".next-leyendas/types/**/*.ts",
+    ".next-leyendas/dev/types/**/*.ts",
+    ".next-bajas/types/**/*.ts",
+    ".next-bajas/dev/types/**/*.ts",
+    ".next-precio-minimo/types/**/*.ts",
+    ".next-precio-minimo/dev/types/**/*.ts",
+    ".next-anulaciones/types/**/*.ts",
+    ".next-anulaciones/dev/types/**/*.ts",
+    ".next-descuentos-manuales/types/**/*.ts",
+    ".next-descuentos-manuales/dev/types/**/*.ts",
+    ".next-identidad/types/**/*.ts",
+    ".next-identidad/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "src/generated"
+  ]
+}

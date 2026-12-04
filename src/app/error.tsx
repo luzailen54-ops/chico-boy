@@ -1,0 +1,2 @@
+"use client";
+export default function ErrorPage({ reset }: { reset: () => void }) { return <main className="mx-auto max-w-xl px-6 py-20"><h1 className="text-3xl font-bold">Servicio temporalmente no disponible</h1><p className="my-6 text-zinc-400">No pudimos completar la consulta. Intenta nuevamente en un momento.</p><button onClick={reset} className="rounded-lg bg-yellow-400 px-5 py-3 text-black">Reintentar</button></main>; }

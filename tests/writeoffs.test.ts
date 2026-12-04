@@ -1,0 +1,6 @@
+import {it,expect} from 'vitest';
+import {writeoffSchema} from '@/modules/pos/writeoffs';
+import {ROLE_DEFINITIONS} from '@/modules/identity/policy';
+const input={key:'00000000-0000-4000-8000-000000000001',productId:'00000000-0000-4000-8000-000000000002',locationId:'main',quantity:'2',category:'DAMAGED',reason:'Envase roto',confirmed:true};
+it('baja exige unidades enteras positivas, motivo y confirmación',()=>{expect(writeoffSchema.parse(input)).toMatchObject({quantity:2,reference:''});for(const quantity of ['0','-1','1.5','1000001'])expect(writeoffSchema.safeParse({...input,quantity}).success).toBe(false);expect(writeoffSchema.safeParse({...input,reason:' '}).success).toBe(false);expect(writeoffSchema.safeParse({...input,confirmed:false}).success).toBe(false);expect(writeoffSchema.safeParse({...input,category:'SALE'}).success).toBe(false);});
+it('permiso de baja separado de entradas: solo administradores lo reciben por defecto',()=>{expect(ROLE_DEFINITIONS.ADMIN.permissions).toContain('inventory.writeoff');expect(ROLE_DEFINITIONS.SUPERADMIN.permissions).toContain('inventory.writeoff');expect(ROLE_DEFINITIONS.INVENTORY_MANAGER.permissions).not.toContain('inventory.writeoff');expect(ROLE_DEFINITIONS.CASHIER.permissions).not.toContain('inventory.writeoff');});

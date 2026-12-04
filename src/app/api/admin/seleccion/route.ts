@@ -1,0 +1,33 @@
+import {minimumSalePrice} from "@/modules/pos/price-floor";
+import {db} from "@/infrastructure/database";
+import {requirePermission} from "@/modules/identity/access";
+import {assertAccess} from "@/modules/identity/policy";
+import {AccessError} from "@/shared/errors";
+import {pageNumber,pageWindow} from "@/shared/pagination";
+export async function GET(request:Request){
+ try{const q=new URL(request.url).searchParams,type=q.get("type"),text=(q.get("q")??"").trim().slice(0,150),requested=pageNumber(q.get("page")??undefined),search={contains:text,mode:"insensitive" as const};
+  if(type==="writeoff-products"){
+   const actor=await requirePermission("inventory.writeoff","inventory"),locationId=q.get("locationId")??"";assertAccess(actor,"inventory.writeoff",{locationId:locationId||"__missing__"});
+   if(!await db.location.findFirst({where:{id:locationId,active:true}}))return Response.json({error:"Almacén no disponible."},{status:400});
+   const where={balances:{some:{locationId,onHand:{gt:0}}},...(text?{OR:[{sku:search},{name:search}]}:{})},total=await db.product.count({where}),window=pageWindow(total,requested),products=await db.product.findMany({where,include:{balances:{where:{locationId}}},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
+   return Response.json({items:products.map(p=>({id:p.id,sku:p.sku,name:p.name,onHand:p.balances[0]?.onHand??0})),total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
+  }
+  if(type==="products"){
+   const receipt=q.get("receipt")==="1",actor=await requirePermission(receipt?"inventory.manage":"sales.use",receipt?"inventory":"sales"),locationId=q.get("locationId")??"";
+   if(receipt&&locationId)assertAccess(actor,"inventory.manage",{locationId});
+   if(!receipt)assertAccess(actor,"sales.use",{locationId:locationId||"__missing__"});
+   if(!receipt&&!await db.location.findFirst({where:{id:locationId,active:true}}))return Response.json({error:"Ubicación no disponible."},{status:400});
+   const category=q.get("category")??"",where={active:true,...(text?q.get("exact")==="1"?{sku:{equals:text,mode:"insensitive" as const}}:{OR:[{sku:search},{name:search}]}:{}),...(category?{category:{name:category}}:{})},total=await db.product.count({where}),window=pageWindow(total,requested),products=await db.product.findMany({where,include:{category:true,balances:{where:{locationId}},images:{where:{primary:true},select:{assetId:true},take:1}},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
+   const company=await db.company.findUniqueOrThrow({where:{id:"main"}});
+   return Response.json({items:products.map(p=>({id:p.id,sku:p.sku,name:p.name,retailPrice2:p.retailPrice2?.toFixed(2),minimumPrice:!receipt&&p.balances[0]?.averageCost!=null?minimumSalePrice(p.balances[0].averageCost,company.minimumMarkupPercent,p.minMarkupPercent).price:null,price:(p.promotionalPrice??p.price).toFixed(2),wholesalePrice:p.wholesalePrice?.toFixed(2),maxRetailDiscount:p.maxRetailDiscount?.toFixed(2),maxWholesaleDiscount:p.maxWholesaleDiscount?.toFixed(2),maxRetailDiscountAmount:p.maxRetailDiscountAmount?.toFixed(2),maxWholesaleDiscountAmount:p.maxWholesaleDiscountAmount?.toFixed(2),allowManualPrice:p.allowManualPrice,category:p.category.name,image:p.images[0]?`/api/media/${p.images[0].assetId}`:undefined,available:p.balances.reduce((n,b)=>n+b.onHand-b.reserved,0)})),total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
+  }
+  if(type==="customers"){
+   await requirePermission("sales.use","sales");const where={active:true,...(text?{OR:[{name:search},{phone:search},{email:search}]}:{})},total=await db.customer.count({where}),window=pageWindow(total,requested),items=await db.customer.findMany({where,select:{id:true,name:true,wholesale:true},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
+   return Response.json({items,total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
+  }
+  if(type==="banks"){await requirePermission("sales.use","sales");const where={active:true,...(text?{name:search}:{})},total=await db.bank.count({where}),window=pageWindow(total,requested),items=await db.bank.findMany({where,select:{id:true,name:true},orderBy:{name:"asc"},skip:window.skip,take:window.take});return Response.json({items,total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});}
+  if(type!=="brands"&&type!=="categories")return Response.json({error:"Tipo inválido."},{status:400});
+  await requirePermission("catalog.read","catalog");const where=text?{OR:[{name:search},{slug:search}]}:{},total=type==="brands"?await db.brand.count({where}):await db.category.count({where}),window=pageWindow(total,requested),args={where,select:{id:true,name:true},orderBy:[{name:"asc" as const},{id:"asc" as const}],skip:window.skip,take:window.take},items=type==="brands"?await db.brand.findMany(args):await db.category.findMany(args);
+  return Response.json({items,total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
+ }catch(e){return Response.json({error:e instanceof AccessError?e.message:"No se pudo buscar."},{status:e instanceof AccessError?e.status:503});}
+}

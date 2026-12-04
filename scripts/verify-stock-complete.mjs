@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
+import {run as previous} from './verify-payments-search.mjs';
+import {parseImport} from '../src/modules/imports/parser.ts';
+import {guessStockColumns} from '../src/modules/imports/formats.ts';
+import {previewStock,applyStock,STOCK_FIELDS} from '../src/modules/imports/stock.ts';
+export async function run(origin,cookie,db){
+ if(process.env.LOCAL_CHECK!=='1'||!process.env.LOCAL_DATA_DIR||resolve(process.env.LOCAL_DATA_DIR)===resolve('.local'))throw Error('Solo pruebas aisladas');
+ if(process.env.LOCAL_CHECK_FOCUSED!=="1")await previous(origin,cookie,db);
+ const tag=randomUUID(),user=await db.user.findUniqueOrThrow({where:{email:'admin@chicoboy.local'},include:{roles:{include:{role:{include:{permissions:true}}}},locations:true}}),actor={id:user.id,active:true,permissions:[...new Set(user.roles.flatMap(r=>r.role.permissions.map(p=>p.permissionKey)))],locationIds:user.locations.map(l=>l.locationId)},location=await db.location.findUniqueOrThrow({where:{code:'MAIN'}});
+ const templateResponse=await fetch(origin+'/api/admin/export?type=stock-template',{headers:{cookie}});assert.equal(templateResponse.status,200);const template=await templateResponse.text(),source=await parseImport(Buffer.from(template),'plantilla.csv'),headers=source.sheets[0].headers,columns=guessStockColumns(headers);assert.equal(headers.length,STOCK_FIELDS.length);assert.ok(STOCK_FIELDS.every(f=>columns[f]!==null));
+ const brand=await db.brand.create({data:{name:'Marca completa '+tag,slug:'completa-'+tag}}),category=await db.category.create({data:{name:'Categoría completa '+tag,slug:'completa-'+tag}}),sku=('FULL-'+tag).toUpperCase();
+ async function preview(values,mode='ADD',createMissing=true){const cells=headers.map((h,i)=>String(values[STOCK_FIELDS.find(f=>columns[f]===i)]??'')),file=await parseImport(Buffer.from(headers.map(h=>JSON.stringify(h)).join(',')+'\n'+cells.map(c=>JSON.stringify(c)).join(',')),'completa.csv'),job=await db.importJob.create({data:{storageKey:randomUUID()+'.json',createdById:actor.id,columnMap:{kind:'STOCK'}}});await previewStock(db,actor,job.id,file,{kind:'STOCK',sheet:0,locationId:location.id,existingMode:mode,createMissing,columns});return db.importJob.findUniqueOrThrow({where:{id:job.id},include:{rows:true}});}
+ async function apply(values,mode='ADD'){const job=await preview(values,mode);assert.ok(!job.rows.some(r=>r.action==='ERROR'),JSON.stringify(job.rows.map(r=>r.errors)));await applyStock(db,actor,job.id,job.updatedAt.toISOString());return job;}
+ await apply({sku,name:'Producto completo',quantity:'5',cost:'10',price:'40',wholesalePrice:'25',maxRetailDiscount:'10',maxWholesaleDiscount:'5',maxRetailDiscountAmount:'3',maxWholesaleDiscountAmount:'1',allowManualPrice:'sí',active:'sí',visible:'1',featured:'true',brand:brand.name,category:category.slug,promotionalPrice:'30',shortDescription:'Resumen',description:'Descripción detallada de prueba',slug:'completo-'+tag});
+ let product=await db.product.findUniqueOrThrow({where:{sku}});assert.equal(product.brandId,brand.id);assert.equal(product.categoryId,category.id);assert.equal(product.visible,true);assert.equal(product.featured,true);assert.equal(product.active,true);assert.equal(product.allowManualPrice,true);assert.equal(product.wholesalePrice.toFixed(2),'25.00');assert.equal(product.promotionalPrice.toFixed(2),'30.00');assert.equal(product.description,'Descripción detallada de prueba');
+ const stock=()=>db.stockBalance.findUniqueOrThrow({where:{productId_locationId:{productId:product.id,locationId:location.id}}});assert.equal((await stock()).onHand,5);
+ const untouched=await apply({sku,visible:'no',featured:'no'},'REPLACE');assert.equal(untouched.rows[0].payload.stockProvided,false);assert.equal(untouched.rows[0].payload.finalQuantity,5);assert.equal((await stock()).onHand,5);assert.equal((await stock()).averageCost.toFixed(4),'10.0000');product=await db.product.findUniqueOrThrow({where:{sku}});assert.equal(product.visible,false);assert.equal(product.featured,false);assert.equal(product.price.toFixed(2),'40.00');assert.equal(product.wholesalePrice.toFixed(2),'25.00');
+ await apply({sku,quantity:'999',price:'20',promotionalPrice:'QUITAR'},'KEEP');assert.equal((await stock()).onHand,5);product=await db.product.findUniqueOrThrow({where:{sku}});assert.equal(product.promotionalPrice,null);assert.equal(product.price.toFixed(2),'20.00');
+ await apply({sku,quantity:'2',cost:'10'},'ADD');assert.equal((await stock()).onHand,7);await apply({sku,quantity:'3',cost:'10'},'REPLACE');assert.equal((await stock()).onHand,3);
+ const missingCost=await preview({sku,quantity:'2'});assert.equal(missingCost.rows[0].action,'ERROR');assert.ok(missingCost.rows[0].errors.some(e=>e.includes('costo')));
+ const missingName=await preview({sku:'NEW-'+tag});assert.equal(missingName.rows[0].action,'ERROR');
+ const noQty=await apply({sku:'EMPTY-'+tag,name:'Nuevo sin existencia'});assert.equal(noQty.rows[0].action,'CREATE');assert.equal((await db.product.findUniqueOrThrow({where:{sku:('EMPTY-'+tag).toUpperCase()}})).price.toFixed(2),'0.00');
+ const badClass=await preview({sku,brand:'No existe '+tag});assert.equal(badClass.rows[0].action,'ERROR');
+ const stale=await preview({sku,visible:'sí'});await db.product.update({where:{id:product.id},data:{shortDescription:'Cambio concurrente'}});await assert.rejects(applyStock(db,actor,stale.id,stale.updatedAt.toISOString()),/cambió/);assert.equal((await db.product.findUniqueOrThrow({where:{id:product.id}})).visible,false);
+ await apply({sku,quantity:'0'},'REPLACE');assert.equal((await stock()).onHand,0);
+ assert.ok(await db.auditEvent.count({where:{entityId:product.id,action:'imports.inventory.catalog'}})>0);
+ console.log('PLANTILLA COMPLETA VERIFICADA: 22 campos detectados, creación, publicación/destacado, marca/categoría, precios y promoción, vacíos conservan, cero explícito, sumar/reemplazar/conservar, costo condicional, descripción para nuevos, concurrencia y auditoría. Solo base aislada.');
+}

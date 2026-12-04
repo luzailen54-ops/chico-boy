@@ -1,0 +1,737 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/client-commercial"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  roles         UserRole[]
+  locations     LocationAccess[]
+  auditEvents   AuditEvent[]
+  saleCancellations SaleCancellation[]
+  inventoryDocuments InventoryDocument[]
+  imports ImportJob[]
+}
+model Session {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+model Account {
+  id                    String    @id @default(uuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@index([identifier])
+}
+model RateLimit {
+  id          String @id @default(uuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+model Role {
+  id          String @id @default(uuid())
+  key         String @unique
+  name        String
+  users       UserRole[]
+  permissions RolePermission[]
+}
+model Permission {
+  key   String @id
+  roles RolePermission[]
+}
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  @@id([userId, roleId])
+}
+model RolePermission {
+  roleId        String
+  permissionKey String
+  role          Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionKey], references: [key], onDelete: Restrict)
+  @@id([roleId, permissionKey])
+}
+model ModuleSetting {
+  key       String @id
+  enabled   Boolean @default(false)
+  updatedAt DateTime @updatedAt
+}
+model SiteSettings {
+  id             String @id @default("main")
+  businessName   String @default("Chico Boy Barber Supply")
+  showPrices     Boolean @default(true)
+  whatsappNumber String?
+  contactEmail   String?
+  address        String?
+  logoId         String?
+  bannerId       String?
+  logo           MediaAsset? @relation("Logo", fields: [logoId], references: [id], onDelete: SetNull)
+  banner         MediaAsset? @relation("Banner", fields: [bannerId], references: [id], onDelete: SetNull)
+  updatedAt      DateTime @updatedAt
+}
+model Brand {
+  id       String @id @default(uuid())
+  name     String
+  slug     String @unique
+  active   Boolean @default(true)
+  products Product[]
+}
+model Category {
+  id       String @id @default(uuid())
+  name     String
+  slug     String @unique
+  active   Boolean @default(true)
+  parentId String?
+  parent   Category? @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+}
+model Product {
+  maxRetailDiscountAmount Decimal? @db.Decimal(14,2)
+  maxWholesaleDiscountAmount Decimal? @db.Decimal(14,2)
+  id               String @id @default(uuid())
+  sku              String @unique
+  slug             String @unique
+  name             String
+  shortDescription String @default("")
+  description      String @default("")
+  brandId          String
+  categoryId       String
+  brand            Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  category         Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  price            Decimal @db.Decimal(14, 2)
+  retailPrice2 Decimal? @db.Decimal(14, 2)
+  minMarkupPercent Decimal? @db.Decimal(6, 2)
+  wholesalePrice Decimal? @db.Decimal(14, 2)
+  maxRetailDiscount Decimal? @db.Decimal(5, 2)
+  maxWholesaleDiscount Decimal? @db.Decimal(5, 2)
+  allowManualPrice Boolean @default(false)
+  promotionalPrice Decimal? @db.Decimal(14, 2)
+  currency         String @default("DOP") @db.Char(3)
+  active           Boolean @default(true)
+  visible          Boolean @default(true)
+  featured         Boolean @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  images           ProductImage[]
+  tags             ProductTag[]
+  balances         StockBalance[]
+  movements        StockMovement[]
+  reservations     Reservation[]
+  orderItems       OrderItem[]
+  @@index([active, visible, categoryId])
+  @@index([brandId])
+}
+model Tag {
+  id       String @id @default(uuid())
+  name     String
+  slug     String @unique
+  products ProductTag[]
+}
+model ProductTag {
+  productId String
+  tagId     String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag       Tag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  @@id([productId, tagId])
+}
+model MediaAsset {
+  id           String @id @default(uuid())
+  storageKey   String @unique
+  mimeType     String
+  sizeBytes    Int
+  alt          String @default("")
+  createdAt    DateTime @default(now())
+  images       ProductImage[]
+  logos        SiteSettings[] @relation("Logo")
+  banners      SiteSettings[] @relation("Banner")
+}
+model ProductImage {
+  id        String @id @default(uuid())
+  productId String
+  assetId   String
+  position  Int @default(0)
+  primary   Boolean @default(false)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  asset     MediaAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  @@unique([productId, assetId])
+  @@unique([productId, position])
+}
+enum LocationType {
+  WAREHOUSE
+  STORE
+  VEHICLE
+}
+model Location {
+  branchId String?
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  id               String @id @default(uuid())
+  code             String @unique
+  name             String
+  type             LocationType
+  active           Boolean @default(true)
+  fulfillsCatalog  Boolean @default(false)
+  access           LocationAccess[]
+  balances         StockBalance[]
+  movements        StockMovement[]
+  reservations     Reservation[]
+}
+model LocationAccess {
+  userId     String
+  locationId String
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  @@id([userId, locationId])
+}
+model StockBalance {
+  productId  String
+  locationId String
+  onHand     Int @default(0)
+  reserved   Int @default(0)
+  averageCost Decimal? @db.Decimal(14, 4)
+  updatedAt  DateTime @updatedAt
+  product    Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  @@id([productId, locationId])
+}
+
+// One company per database. Branches/registers share its product master.
+model CompanyBranding {
+  companyId String @id
+  company Company @relation(fields:[companyId], references:[id], onDelete:Restrict)
+  logo Bytes?
+  printLogo Bytes?
+  logoVersion String?
+  printLogoVersion String?
+  paper String @default("THERMAL80")
+  printerProfile String @default("GENERIC80")
+  updatedAt DateTime @updatedAt
+}
+model Company {
+  branding CompanyBranding?
+  minimumMarkupPercent Decimal @default(10) @db.Decimal(6, 2)
+  id String @id @default("main")
+  name String
+  rnc String?
+  address String @default("")
+  currency String @default("DOP") @db.Char(3)
+  branches Branch[]
+}
+model Branch {
+  id String @id @default(uuid())
+  companyId String @default("main")
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code String @unique
+  name String
+  registers CashRegister[]
+  locations Location[]
+}
+model CashRegister {
+  id String @id @default(uuid())
+  branchId String
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  code String @unique
+  name String
+  locationId String
+  active Boolean @default(true)
+  sessions CashSession[]
+}
+model CashSession {
+ advances LayawayPayment[]
+ commercialCancellations CommercialCancellation[]
+  id String @id @default(uuid())
+  registerId String
+  register CashRegister @relation(fields: [registerId], references: [id], onDelete: Restrict)
+  openedById String
+  openedAt DateTime @default(now())
+  openingAmount Decimal @db.Decimal(14, 2)
+  closedAt DateTime?
+  closedById String?
+  countedAmount Decimal? @db.Decimal(14, 2)
+  expectedAmount Decimal? @db.Decimal(14, 2)
+  difference Decimal? @db.Decimal(14, 2)
+  cancellations SaleCancellation[]
+  sales PosSale[]
+  @@index([registerId, openedAt])
+}
+model PosSale {
+  commercialDocumentId String? @unique
+  commercialDocument CommercialDocument? @relation(fields:[commercialDocumentId],references:[id],onDelete:Restrict)
+  cancellation SaleCancellation?
+  correctionOfId String? @unique
+  correctionOf PosSale? @relation("SaleCorrection",fields:[correctionOfId],references:[id],onDelete:Restrict)
+  correctedBy PosSale? @relation("SaleCorrection")
+  payments PosPayment[]
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  key String @unique
+  sessionId String
+  session CashSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  createdById String
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  approvalId String? @unique
+  customerName String @default("Consumidor")
+  subtotal Decimal @db.Decimal(14, 2)
+  discount Decimal @db.Decimal(14, 2)
+  total Decimal @db.Decimal(14, 2)
+  costTotal Decimal @db.Decimal(14, 2)
+  paymentMethod String
+  tendered Decimal @db.Decimal(14, 2)
+  change Decimal @db.Decimal(14, 2)
+  createdAt DateTime @default(now())
+  items PosSaleItem[]
+  @@index([createdAt])
+}
+model PosSaleItem {
+  minimumUnitPrice Decimal? @db.Decimal(14, 2)
+  minimumMarkupPercent Decimal? @db.Decimal(6, 2)
+  discountType String @default("PERCENT")
+  discountUnitAmount Decimal @default(0) @db.Decimal(14,2)
+  id String @id @default(uuid())
+  saleId String
+  sale PosSale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  productId String
+  sku String
+  name String
+  quantity Int
+  priceMode String @default("RETAIL")
+  discountPercent Decimal @default(0) @db.Decimal(5, 2)
+  lineDiscount Decimal @default(0) @db.Decimal(14, 2)
+  unitPrice Decimal @db.Decimal(14, 2)
+  unitCost Decimal @db.Decimal(14, 4)
+  lineTotal Decimal @db.Decimal(14, 2)
+  costTotal Decimal @db.Decimal(14, 2)
+  @@index([productId])
+}
+model GoodsReceipt {
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  key String @unique
+  locationId String
+  supplier String
+  reference String
+  createdById String
+  createdAt DateTime @default(now())
+  total Decimal @db.Decimal(14, 2)
+  items GoodsReceiptItem[]
+  @@index([createdAt])
+}
+model GoodsReceiptItem {
+  id String @id @default(uuid())
+  receiptId String
+  receipt GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  productId String
+  sku String
+  name String
+  quantity Int
+  unitCost Decimal @db.Decimal(14, 4)
+  total Decimal @db.Decimal(14, 2)
+}
+model JournalEntry {
+  id String @id @default(uuid())
+  sourceKey String @unique
+  description String
+  createdById String
+  createdAt DateTime @default(now())
+  lines JournalLine[]
+}
+model JournalLine {
+  id String @id @default(uuid())
+  entryId String
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  account String
+  debit Decimal @db.Decimal(14, 2)
+  credit Decimal @db.Decimal(14, 2)
+  @@index([account])
+}
+enum InventoryDocumentType {
+  PURCHASE
+  SALE
+  TRANSFER
+  RETURN
+  ADJUSTMENT
+  REVERSAL
+}
+enum InventoryDocumentStatus {
+  DRAFT
+  POSTED
+}
+model InventoryDocument {
+  id             String @id @default(uuid())
+  idempotencyKey String @unique
+  type           InventoryDocumentType
+  status         InventoryDocumentStatus @default(DRAFT)
+  reason         String
+  reference      String?
+  createdById    String
+  createdBy      User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  postedAt       DateTime?
+  reversalOfId   String? @unique
+  reversalOf     InventoryDocument? @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal       InventoryDocument? @relation("Reversal")
+  movements      StockMovement[]
+}
+model StockMovement {
+  id         String @id @default(uuid())
+  documentId String
+  productId  String
+  locationId String
+  quantity   Int
+  createdAt  DateTime @default(now())
+  document   InventoryDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  product    Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  @@index([productId, locationId, createdAt])
+}
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+  EXPIRED
+}
+model Reservation {
+  id         String @id @default(uuid())
+  productId  String
+  locationId String
+  commercialDocumentId String?
+  commercialDocument CommercialDocument? @relation(fields:[commercialDocumentId],references:[id],onDelete:Restrict)
+  orderId    String?
+  quantity   Int
+  expiresAt  DateTime
+  status     ReservationStatus @default(ACTIVE)
+  createdAt  DateTime @default(now())
+  product    Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  order      Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  @@index([status, expiresAt])
+}
+model Customer {
+  wholesale Boolean @default(false)
+  sales PosSale[]
+  id        String @id @default(uuid())
+  name      String
+  phone     String
+  email     String?
+  active    Boolean @default(true)
+  createdAt DateTime @default(now())
+  orders    Order[]
+}
+enum OrderStatus {
+  REQUESTED
+  IN_PROGRESS
+  CLOSED
+  CANCELLED
+}
+model Order {
+  id             String @id @default(uuid())
+  number         Int @unique @default(autoincrement())
+  idempotencyKey String @unique
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contactName    String
+  contactPhone   String
+  contactEmail   String?
+  notes          String?
+  status         OrderStatus @default(REQUESTED)
+  currency       String @default("DOP") @db.Char(3)
+  subtotal       Decimal @db.Decimal(14, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  items          OrderItem[]
+  reservations   Reservation[]
+}
+model OrderItem {
+  id        String @id @default(uuid())
+  orderId   String
+  productId String
+  sku       String
+  name      String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(14, 2)
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+enum ImportStatus {
+  PREVIEW
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+model ImportJob {
+  id          String @id @default(uuid())
+  storageKey  String
+  columnMap   Json
+  status      ImportStatus @default(PREVIEW)
+  createdById String
+  createdBy   User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  finishedAt  DateTime?
+  rows        ImportRow[]
+}
+model ImportRow {
+  id        String @id @default(uuid())
+  jobId     String
+  rowNumber Int
+  sku       String?
+  action    String
+  payload   Json
+  errors    Json?
+  appliedAt DateTime?
+  job       ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  @@unique([jobId, rowNumber])
+}
+model AuditEvent {
+  id         String @id @default(uuid())
+  actorId    String?
+  actor      User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entity     String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  @@index([entity, entityId, createdAt])
+}
+
+model PriceApproval {
+ id String @id @default(uuid())
+ saleKey String
+ requestedById String
+ approvedById String?
+ locationId String
+ fingerprint String
+ payload Json
+ reason String
+ status String @default("PENDING")
+ expiresAt DateTime
+ usedAt DateTime?
+ createdAt DateTime @default(now())
+ @@index([status, createdAt])
+ @@index([saleKey, requestedById])
+}
+
+model Bank {
+ advances LayawayPayment[]
+ id String @id @default(uuid())
+ name String @unique
+ active Boolean @default(true)
+ createdAt DateTime @default(now())
+ payments PosPayment[]
+}
+model PosPayment {
+ fromLayaway Boolean @default(false)
+  refund SaleRefund?
+ id String @id @default(uuid())
+ saleId String
+ sale PosSale @relation(fields:[saleId],references:[id],onDelete:Restrict)
+ method String
+ bankId String?
+ bank Bank? @relation(fields:[bankId],references:[id],onDelete:Restrict)
+ bankName String?
+ amount Decimal @db.Decimal(14,2)
+ tendered Decimal @db.Decimal(14,2)
+ reference String @default("")
+ @@index([saleId])
+ @@index([bankId])
+}
+
+model SaleCancellation {
+ id String @id @default(uuid())
+ number Int @unique @default(autoincrement())
+ key String @unique
+ saleId String @unique
+ sale PosSale @relation(fields:[saleId],references:[id],onDelete:Restrict)
+ sessionId String
+ session CashSession @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+ createdById String
+ createdBy User @relation(fields:[createdById],references:[id],onDelete:Restrict)
+ kind String
+ paymentMethod String
+ reason String
+ restock Boolean
+ total Decimal @db.Decimal(14,2)
+ costTotal Decimal @db.Decimal(14,2)
+ inventoryDelta Decimal @db.Decimal(14,2)
+ createdAt DateTime @default(now())
+ refunds SaleRefund[]
+ items SaleCancellationItem[]
+ @@index([createdAt])
+}
+model SaleRefund {
+ id String @id @default(uuid())
+ cancellationId String
+ cancellation SaleCancellation @relation(fields:[cancellationId],references:[id],onDelete:Restrict)
+ paymentId String @unique
+ payment PosPayment @relation(fields:[paymentId],references:[id],onDelete:Restrict)
+ method String
+ bankId String?
+ bankName String?
+ amount Decimal @db.Decimal(14,2)
+ reference String @default("")
+ @@index([cancellationId])
+}
+model SaleCancellationItem {
+ id String @id @default(uuid())
+ cancellationId String
+ cancellation SaleCancellation @relation(fields:[cancellationId],references:[id],onDelete:Restrict)
+ productId String
+ sku String
+ name String
+ quantity Int
+ unitCost Decimal @db.Decimal(14,4)
+ originalCost Decimal @db.Decimal(14,2)
+ inventoryDelta Decimal @db.Decimal(14,2)
+ previousQuantity Int
+ finalQuantity Int
+ previousCost Decimal? @db.Decimal(14,4)
+ finalCost Decimal? @db.Decimal(14,4)
+ @@unique([cancellationId,productId])
+}
+
+model BackupConfig {
+ id String @id @default("main")
+ enabled Boolean @default(false)
+ hour Int @default(2)
+ retention Int @default(7)
+ nextRunAt DateTime?
+ updatedAt DateTime @updatedAt
+}
+model BackupJob {
+ id String @id @default(uuid())
+ kind String
+ status String @default("QUEUED")
+ requestedById String?
+ createdAt DateTime @default(now())
+ startedAt DateTime?
+ heartbeatAt DateTime?
+ finishedAt DateTime?
+ fileName String? @unique
+ sizeBytes BigInt?
+ checksum String?
+ error String?
+ @@index([createdAt])
+}
+
+model CommercialDocument {
+ id String @id @default(uuid())
+ number Int @unique @default(autoincrement())
+ key String @unique
+ requestHash String
+ kind String
+ status String @default("OPEN")
+ locationId String
+ createdById String
+ customerId String?
+ customerName String
+ customerPhone String
+ notes String @default("")
+ createdAt DateTime @default(now())
+ dueAt DateTime
+ items Json
+ schedule Json
+ subtotal Decimal @db.Decimal(14,2)
+ discount Decimal @db.Decimal(14,2)
+ total Decimal @db.Decimal(14,2)
+ initialDeposit Decimal @db.Decimal(14,2) @default(0)
+ sourceId String? @unique
+ payments LayawayPayment[]
+ reservations Reservation[]
+ cancellation CommercialCancellation?
+ sale PosSale?
+ @@index([locationId,createdAt])
+}
+model LayawayPayment {
+ id String @id @default(uuid())
+ number Int @unique @default(autoincrement())
+ key String @unique
+ requestHash String
+ documentId String
+ document CommercialDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+ sessionId String
+ session CashSession @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+ createdById String
+ createdAt DateTime @default(now())
+ method String
+ amount Decimal @db.Decimal(14,2)
+ tendered Decimal @db.Decimal(14,2)
+ change Decimal @db.Decimal(14,2)
+ balanceAfter Decimal @db.Decimal(14,2)
+ bankId String?
+ bank Bank? @relation(fields:[bankId],references:[id],onDelete:Restrict)
+ bankName String?
+ reference String @default("")
+ refund LayawayRefund?
+ @@index([documentId,createdAt])
+ @@index([sessionId])
+}
+model CommercialCancellation {
+ id String @id @default(uuid())
+ number Int @unique @default(autoincrement())
+ key String @unique
+ documentId String @unique
+ document CommercialDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+ sessionId String?
+ session CashSession? @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+ createdById String
+ createdAt DateTime @default(now())
+ reason String
+ refunds LayawayRefund[]
+}
+model LayawayRefund {
+ id String @id @default(uuid())
+ paymentId String @unique
+ payment LayawayPayment @relation(fields:[paymentId],references:[id],onDelete:Restrict)
+ cancellationId String
+ cancellation CommercialCancellation @relation(fields:[cancellationId],references:[id],onDelete:Restrict)
+ method String
+ amount Decimal @db.Decimal(14,2)
+ bankId String?
+ bankName String?
+ reference String @default("")
+}

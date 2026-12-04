@@ -1,0 +1,51 @@
+import "server-only";
+import { db } from "@/infrastructure/database";
+import { requirePermission } from "@/modules/identity/access";
+import { classificationSchema, productSchema } from "./validation";
+import { mkdir, writeFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+export async function saveClassification(kind: "brand" | "category", input: unknown) {
+  const actor = await requirePermission("catalog.manage", "catalog");
+  const data = classificationSchema.parse(input); const { id, ...values } = data;
+  return db.$transaction(async tx => {
+    const record = kind === "brand"
+      ? id ? await tx.brand.update({ where: { id }, data: values }) : await tx.brand.create({ data: values })
+      : id ? await tx.category.update({ where: { id }, data: values }) : await tx.category.create({ data: values });
+    await tx.auditEvent.create({ data: { actorId: actor.id, action: id ? "catalog.update" : "catalog.create", entity: kind, entityId: record.id } });
+    return record;
+  });
+}
+export async function saveProduct(input: unknown, image?: File) {
+  const actor = await requirePermission("catalog.manage", "catalog");
+  const { id, ...data } = productSchema.parse(input);
+  let upload: { storageKey: string; mimeType: string; sizeBytes: number } | undefined;
+  if (image && image.size) {
+    if(image.size > 5 * 1024 * 1024) throw new Error("La imagen debe pesar menos de 5 MB.");
+    const bytes = Buffer.from(await image.arrayBuffer());
+    const png = bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+    const jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    const webp = bytes.toString("ascii",0,4) === "RIFF" && bytes.toString("ascii",8,12) === "WEBP";
+    if(!png && !jpg && !webp) throw new Error("Usa una fotografía PNG, JPG o WebP.");
+    const storageKey = `${randomUUID()}.${png ? "png" : jpg ? "jpg" : "webp"}`;
+    await mkdir(join(process.cwd(), ".local", "media"), { recursive: true });
+    await writeFile(join(process.cwd(), ".local", "media", storageKey), bytes, { flag: "wx" });
+    upload = { storageKey, mimeType: png ? "image/png" : jpg ? "image/jpeg" : "image/webp", sizeBytes: bytes.length };
+  }
+  try { return await db.$transaction(async tx => {
+    await tx.brand.findUniqueOrThrow({ where: { id: data.brandId } });
+    await tx.category.findUniqueOrThrow({ where: { id: data.categoryId } });
+    const product = id ? await tx.product.update({ where: { id }, data }) : await tx.product.create({ data });
+    if (upload) {
+      const asset = await tx.mediaAsset.create({ data: { ...upload, alt: product.name } });
+      const count = await tx.productImage.count({ where: { productId: product.id } });
+      await tx.productImage.updateMany({ where: { productId: product.id }, data: { primary: false } });
+      await tx.productImage.create({ data: { productId: product.id, assetId: asset.id, position: count, primary: true } });
+    }
+    await tx.auditEvent.create({ data: { actorId: actor.id, action: id ? "catalog.product.update" : "catalog.product.create", entity: "Product", entityId: product.id } });
+    return product;
+  }); } catch (error) { if(upload) await unlink(join(process.cwd(), ".local", "media", upload.storageKey)).catch(() => {}); throw error; }
+}
+export const publicProductWhere = { active: true, visible: true, brand: { active: true }, category: { active: true } } as const;
+export const publicProductInclude = { brand: true, category: true, images: { where: { primary: true }, include: { asset: true } }, balances: { where: { location: { active: true, fulfillsCatalog: true } } } } as const;
+export function available(balances: { onHand: number; reserved: number }[]) { return balances.reduce((n,b) => n + b.onHand - b.reserved, 0); }

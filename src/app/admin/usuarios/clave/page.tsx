@@ -1,0 +1,5 @@
+import {requirePermission} from '@/modules/identity/access';
+import {db} from '@/infrastructure/database';
+import Link from 'next/link';
+import {PasswordForm} from '../../mi-cuenta/forms';
+export default async function ResetPassword({searchParams}:{searchParams:Promise<{id?:string}>}){const actor=await requirePermission('identity.manage'),q=await searchParams,target=q.id?await db.user.findUnique({where:{id:q.id},include:{roles:{include:{role:true}}}}):null,isSuper=await db.userRole.count({where:{userId:actor.id,role:{key:'SUPERADMIN'}}});return <><Link href="/admin/usuarios" className="text-teal-700">← Usuarios y perfiles</Link><h1 className="my-5 text-3xl font-bold">Contraseña del usuario</h1>{target?.id===actor.id?<Link href="/admin/mi-cuenta">Cambiar mi contraseña →</Link>:!target||!target.active||target.roles.some(r=>r.role.key==='SUPERADMIN')&&!isSuper?<p>Esta cuenta no está disponible para restablecer la contraseña.</p>:<><p>{target.name} · {target.email}</p><PasswordForm target={{id:target.id,name:target.name}}/></>}</>;}

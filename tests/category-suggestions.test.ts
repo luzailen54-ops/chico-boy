@@ -1,0 +1,5 @@
+import {it,expect} from 'vitest';
+import {suggestCategory,isUnclassified} from '@/modules/catalog/category-suggestions';
+import {catalogSearch} from '@/modules/catalog/bulk';
+it('clasifica descripciones identificables sin inventar fabricante',()=>{expect(suggestCategory('Shampoo Wahl 500 ml')).toBe('Lavado y cuidado capilar');expect(suggestCategory('Cuchilla para clipper')).toBe('Cuchillas y repuestos');expect(suggestCategory('Máquina de corte inalámbrica')).toBe('Máquinas de corte y patilleras');expect(suggestCategory('Producto XYZ 123')).toBeNull();});
+it('limita automatización a los sin clasificar y reutiliza búsqueda por código o descripción',()=>{expect(isUnclassified({name:'Sin clasificar (importados)',slug:'importados-sin-clasificar'})).toBe(true);expect(isUnclassified({name:'Categoría elegida',slug:'elegida'})).toBe(false);expect(catalogSearch('  A-001  ').OR).toEqual(expect.arrayContaining([{sku:{contains:'A-001',mode:'insensitive'}},{name:{contains:'A-001',mode:'insensitive'}}]));expect(catalogSearch(' ')).toEqual({});});
