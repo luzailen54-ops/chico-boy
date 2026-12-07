@@ -1,7 +1,8 @@
 "use server";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
-import { openCash,closeCash,confirmSale,receiveGoods,initializeCost } from "@/modules/pos/operations";
+import { cancelCashOpening, confirmCashOpening, openCash, closeCash, confirmSale, receiveGoods, initializeCost, prepareCashOpening } from "@/modules/pos/operations";
+import { CASH_OPENING_PERMISSION } from "@/modules/identity/policy";
 import { PosError } from "@/modules/pos/domain";
 import { AccessError } from "@/shared/errors";
 import { ZodError,z } from "zod";
@@ -15,8 +16,33 @@ function message(error:unknown) {
 function refresh(){for(const p of ["/admin","/admin/pos","/admin/inventario","/admin/entradas","/admin/reportes","/admin/contabilidad","/catalogo"]) revalidatePath(p); revalidatePath("/producto","layout");}
 export async function openAction(form:FormData) {
   let error="";
-  try { const actor=await requirePermission("sales.use","sales"); await openCash(db,actor,String(form.get("registerId")),String(form.get("openingAmount"))); } catch(e){error=message(e);}
+  try {
+    const actor=await requirePermission("sales.use","sales");
+    const revision = String(form.get("revision") ?? "");
+    if (revision) {
+      const opened = await confirmCashOpening(db, actor, revision, String(form.get("countedAmount")));
+      if (!opened) error = "Se registró la diferencia. Contacta a un encargado para revisar el fondo.";
+    } else {
+      await openCash(db, actor, String(form.get("registerId")), String(form.get("openingAmount")));
+    }
+  } catch(e){error=message(e);}
   const correct=z.uuid().safeParse(form.get("correct"));refresh();redirect(`/admin/pos?${error?`error=${encodeURIComponent(error)}`:"saved=1"}${correct.success?`&correct=${correct.data}`:""}`);
+}
+export async function prepareOpeningAction(form: FormData) {
+  let error = "";
+  try {
+    const actor = await requirePermission(CASH_OPENING_PERMISSION, "sales");
+    const cashierId = String(form.get("cashierId"));
+    if (form.get("operation") === "cancel") {
+      await cancelCashOpening(db, actor, cashierId, String(form.get("revision")));
+    } else {
+      await prepareCashOpening(db, actor, cashierId, String(form.get("registerId")), String(form.get("openingAmount")));
+    }
+  } catch (e) {
+    error = message(e);
+  }
+  revalidatePath("/admin/pos");
+  redirect(error ? `/admin/pos?error=${encodeURIComponent(error)}` : "/admin/pos?openingSaved=1");
 }
 export async function closeAction(form:FormData) {
   let error="";

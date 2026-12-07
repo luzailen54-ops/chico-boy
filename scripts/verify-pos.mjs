@@ -1,12 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {confirmSale,receiveGoods,openCash,closeCash,initializeCost} from '../src/modules/pos/operations.ts';
-import {ROLE_DEFINITIONS} from '../src/modules/identity/policy.ts';
+import {confirmSale,receiveGoods,openCash,closeCash,initializeCost,prepareCashOpening,confirmCashOpening} from '../src/modules/pos/operations.ts';
+import {CASH_OPENING_PERMISSION,ROLE_DEFINITIONS} from '../src/modules/identity/policy.ts';
 export async function run(origin,cookie,db){
  if(process.env.LOCAL_CHECK!=='1'||!process.env.LOCAL_DATA_DIR||resolve(process.env.LOCAL_DATA_DIR)===resolve('.local'))throw new Error('Esta verificación exige una base local independiente.');
  const tag=randomUUID(),adminUser=await db.user.findUniqueOrThrow({where:{email:'admin@chicoboy.local'}});
- const admin={id:adminUser.id,active:true,permissions:[...ROLE_DEFINITIONS.SUPERADMIN.permissions],locationIds:[]};
+ const admin={id:adminUser.id,active:true,permissions:[...ROLE_DEFINITIONS.SUPERADMIN.permissions,CASH_OPENING_PERMISSION],locationIds:[]};
  const location=await db.location.findUniqueOrThrow({where:{code:'MAIN'}}),register=await db.cashRegister.findUniqueOrThrow({where:{code:'CAJA-01'}});
  const brand=await db.brand.create({data:{name:'Prueba POS '+tag,slug:'pos-'+tag}}),category=await db.category.create({data:{name:'Prueba POS '+tag,slug:'pos-'+tag}});
  const product=await db.product.create({data:{sku:('POS-'+tag).toUpperCase(),slug:'pos-'+tag,name:'Producto POS '+tag,brandId:brand.id,categoryId:category.id,price:'100',promotionalPrice:'80',maxRetailDiscount:'6.25',active:true}});
@@ -46,10 +46,27 @@ export async function run(origin,cookie,db){
  await action('/admin/entradas',f=>f.includes('name="cost"'),{productId:legacy.id,locationId:location.id,cost:'12.5'});
  await assert.rejects(initializeCost(db,admin,legacy.id,location.id,'10'),/una vez/);
  assert.equal((await db.stockBalance.findUniqueOrThrow({where:{productId_locationId:{productId:legacy.id,locationId:location.id}}})).onHand,3);
- const user2=await db.user.create({data:{name:'Cajero de prueba',email:`pos-${tag}@test.local`}}),cashier={id:user2.id,active:true,permissions:[...ROLE_DEFINITIONS.CASHIER.permissions],locationIds:[location.id]};
+ const role=await db.role.findUniqueOrThrow({where:{key:'CASHIER'}});
+ const user2=await db.user.create({data:{
+  name:'Cajero de prueba',email:`pos-${tag}@test.local`,
+  roles:{create:{roleId:role.id}},locations:{create:{locationId:location.id}},
+ }}),cashier={id:user2.id,active:true,permissions:[...ROLE_DEFINITIONS.CASHIER.permissions],locationIds:[location.id]};
  await assert.rejects(receiveGoods(db,cashier,{key:randomUUID(),locationId:location.id,supplier:'Proveedor',reference:'X',items:[{productId:product.id,quantity:1,cost:'1'}]}),/permiso/);
- await assert.rejects(openCash(db,{...cashier,locationIds:[other.id]},secondRegister.id,'0'),/Ubicación/);
- const session2=await openCash(db,cashier,secondRegister.id,'0');
+ await assert.rejects(openCash(db,cashier,secondRegister.id,'0'),/permiso/);
+ const supervisor={...admin,permissions:[...ROLE_DEFINITIONS.SUPERVISOR.permissions,CASH_OPENING_PERMISSION],locationIds:[other.id]};
+ await assert.rejects(prepareCashOpening(db,supervisor,cashier.id,secondRegister.id,'0'),/Ubicación/);
+ const firstOpening=await prepareCashOpening(db,admin,cashier.id,secondRegister.id,'10');
+ assert.equal(await confirmCashOpening(db,cashier,firstOpening.revision,'0'),false);
+ assert.equal(await db.cashSession.count({where:{registerId:secondRegister.id,closedAt:null}}),0);
+ await assert.rejects(confirmCashOpening(db,cashier,firstOpening.revision,'10'),/pendiente de revisión/);
+ const revisedOpening=await prepareCashOpening(db,admin,cashier.id,secondRegister.id,'0');
+ await assert.rejects(confirmCashOpening(db,cashier,firstOpening.revision,'0'),/preparación cambió/);
+ const approvals=await Promise.allSettled([
+  confirmCashOpening(db,cashier,revisedOpening.revision,'0'),
+  confirmCashOpening(db,cashier,revisedOpening.revision,'0'),
+ ]);
+ assert.equal(approvals.filter(result=>result.status==='fulfilled'&&result.value).length,1);
+ const session2=await db.cashSession.findFirstOrThrow({where:{registerId:secondRegister.id,openedById:cashier.id,closedAt:null}});
  const scarce=await db.product.create({data:{sku:('LAST-'+tag).toUpperCase(),slug:'last-'+tag,name:'Última unidad',brandId:brand.id,categoryId:category.id,price:'50'}});
  await receiveGoods(db,admin,{key:randomUUID(),locationId:location.id,supplier:'Proveedor',reference:'LAST-'+tag,items:[{productId:scarce.id,quantity:1,cost:'10'}]});
  const race=await Promise.allSettled([confirmSale(db,admin,{...salePayload,key:randomUUID(),discount:'0',items:[{productId:scarce.id,quantity:1}]}),confirmSale(db,cashier,{...salePayload,key:randomUUID(),sessionId:session2.id,discount:'0',items:[{productId:scarce.id,quantity:1}]})]);assert.equal(race.filter(r=>r.status==='fulfilled').length,1);assert.equal((await db.stockBalance.findUniqueOrThrow({where:{productId_locationId:{productId:scarce.id,locationId:location.id}}})).onHand,0);

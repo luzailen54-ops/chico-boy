@@ -23,3 +23,6 @@ export function assertAccess(principal: Principal | null, permission: string, op
 
 export const INVOICE_MANAGER_ROLES=["SUPERADMIN","ADMIN","SUPERVISOR"];
 export function invoicePermissions(roles:string[],permissions:string[]){return permissions.filter(permission=>permission!=="sales.cancel"||roles.some(role=>INVOICE_MANAGER_ROLES.includes(role)));}
+
+export const CASH_OPENING_PERMISSION = "cash.prepare";
+export const CASH_OPENING_MANAGER_ROLES = ["SUPERADMIN", "ADMIN", "SUPERVISOR"];
