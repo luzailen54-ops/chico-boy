@@ -2,7 +2,8 @@ import {readCommercialItems,snapshotPrice} from "@/modules/commercial/domain";
 import {cashExpected} from "./cash-balance";
 import {assertMinimumSale} from "./price-floor";
 import type { PrismaClient, Prisma } from "@/generated/client-commercial/client";
-import { assertAccess, type Principal } from "@/modules/identity/policy";
+import { randomUUID } from "node:crypto";
+import { assertAccess, CASH_OPENING_PERMISSION, type Principal } from "@/modules/identity/policy";
 import { PosError, units, amount, averageCost, extendedCost, saleSchema, receiptSchema } from "./domain";
 import {paymentPlan} from "./payments";
 import {priceLine,productPricingSchema} from "./pricing";
@@ -22,20 +23,113 @@ async function balanceLock(tx: Tx, productId: string, locationId: string) {
   return tx.stockBalance.findUniqueOrThrow({ where: { productId_locationId: { productId, locationId } } });
 }
 async function keyLock(tx: Tx, key: string) { await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`; }
+async function lockAvailableRegister(tx: Tx, actor: Principal, registerId: string, permission: string) {
+  await tx.$queryRaw`SELECT "id" FROM "CashRegister" WHERE "id"=${registerId} FOR UPDATE`;
+  const register = await tx.cashRegister.findUnique({ where: { id: registerId } });
+  if (!register?.active) throw new PosError("Caja no disponible.");
+  await allowed(tx, actor, permission, "sales", register.locationId);
+  const location = await tx.location.findFirst({ where: { id: register.locationId, active: true } });
+  if (!location || location.branchId !== register.branchId) throw new PosError("La caja necesita una ubicación activa de su sucursal.");
+  return register;
+}
+
+async function ensureNoOpenSession(tx: Tx, registerId: string, cashierId: string) {
+  if (await tx.cashSession.findFirst({ where: { closedAt: null, OR: [{ registerId }, { openedById: cashierId }] } })) {
+    throw new PosError("La caja o el cajero ya tiene una sesión abierta.");
+  }
+}
+
+export async function prepareCashOpening(db: PrismaClient, actor: Principal, cashierId: string, registerId: string, opening: string) {
+  const openingAmount = amount(units(opening));
+  return db.$transaction(async tx => {
+    await keyLock(tx, `cash-user:${cashierId}`);
+    const register = await lockAvailableRegister(tx, actor, registerId, CASH_OPENING_PERMISSION);
+    const cashier = await tx.user.findFirst({
+      where: {
+        id: cashierId, active: true,
+        roles: { some: { role: { key: "CASHIER" } } },
+        locations: { some: { locationId: register.locationId } },
+      },
+    });
+    if (!cashier) throw new PosError("El cajero debe estar activo y tener acceso a la ubicación de esa caja.");
+    const previous = await tx.cashOpening.findUnique({ where: { cashierId }, include: { register: true } });
+    if (previous) assertAccess(actor, CASH_OPENING_PERMISSION, { locationId: previous.register.locationId });
+    await ensureNoOpenSession(tx, registerId, cashierId);
+    const reservation = await tx.cashOpening.findUnique({ where: { registerId } });
+    if (reservation && reservation.cashierId !== cashierId) throw new PosError("Esa caja ya está preparada para otro cajero.");
+    const revision = randomUUID();
+    const prepared = await tx.cashOpening.upsert({
+      where: { cashierId },
+      create: { cashierId, registerId, openingAmount, revision },
+      update: { registerId, openingAmount, revision, reportedAmount: null },
+    });
+    await tx.auditEvent.create({
+      data: {
+        actorId: actor.id, action: "cash.prepare", entity: "CashOpening", entityId: prepared.id,
+        metadata: { cashierId, registerId, openingAmount, previousAmount: previous?.openingAmount.toFixed(2) ?? null },
+      },
+    });
+    return prepared;
+  });
+}
+
+export async function cancelCashOpening(db: PrismaClient, actor: Principal, cashierId: string, revision: string) {
+  await db.$transaction(async tx => {
+    await keyLock(tx, `cash-user:${cashierId}`);
+    const prepared = await tx.cashOpening.findUnique({ where: { cashierId }, include: { register: true } });
+    if (!prepared || prepared.revision !== revision) throw new PosError("La preparación cambió. Actualiza la pantalla.");
+    await allowed(tx, actor, CASH_OPENING_PERMISSION, "sales", prepared.register.locationId);
+    await tx.cashOpening.delete({ where: { id: prepared.id } });
+    await tx.auditEvent.create({ data: { actorId: actor.id, action: "cash.prepare.cancel", entity: "CashOpening", entityId: prepared.id } });
+  });
+}
+
 export async function openCash(db: PrismaClient, actor: Principal, registerId: string, opening: string) {
   const openingAmount = amount(units(opening));
-  const register = await db.cashRegister.findUnique({ where: { id: registerId } });
-  if (!register?.active) throw new PosError("Caja no disponible.");
-  await allowed(db, actor, "sales.use", "sales", register.locationId);
   return db.$transaction(async tx => {
     await keyLock(tx, `cash-user:${actor.id}`);
-    await tx.$queryRaw`SELECT "id" FROM "CashRegister" WHERE "id"=${registerId} FOR UPDATE`;
-    const location = await tx.location.findFirst({ where: { id: register.locationId, active: true } });
-    if (!location || location.branchId !== register.branchId) throw new PosError("La caja necesita una ubicación activa de su sucursal.");
-    if (await tx.cashSession.findFirst({ where: { closedAt: null, OR: [{ registerId }, { openedById: actor.id }] } })) throw new PosError("La caja o el cajero ya tiene una sesión abierta.");
-    const session = await tx.cashSession.create({ data: { registerId, openedById: actor.id, openingAmount } });
-    await tx.auditEvent.create({ data: { actorId: actor.id, action: "cash.open", entity: "CashSession", entityId: session.id } });
-    return session;
+    await lockAvailableRegister(tx, actor, registerId, CASH_OPENING_PERMISSION);
+    if (await tx.cashOpening.findFirst({ where: { OR: [{ registerId }, { cashierId: actor.id }] } })) {
+      throw new PosError("Hay una apertura preparada. Confírmala o retírala antes de abrir otra caja.");
+    }
+    return createCashSession(tx, actor, registerId, openingAmount);
+  });
+}
+
+async function createCashSession(tx: Tx, actor: Principal, registerId: string, openingAmount: string, preparationId?: string) {
+  await ensureNoOpenSession(tx, registerId, actor.id);
+  const session = await tx.cashSession.create({ data: { registerId, openedById: actor.id, openingAmount } });
+  await tx.auditEvent.create({
+    data: {
+      actorId: actor.id, action: "cash.open", entity: "CashSession", entityId: session.id,
+      metadata: preparationId ? { preparationId } : undefined,
+    },
+  });
+  return session;
+}
+
+export async function confirmCashOpening(db: PrismaClient, actor: Principal, revision: string, counted: string) {
+  const reportedAmount = amount(units(counted));
+  return db.$transaction(async tx => {
+    await keyLock(tx, `cash-user:${actor.id}`);
+    const prepared = await tx.cashOpening.findUnique({ where: { cashierId: actor.id } });
+    if (!prepared || prepared.revision !== revision) throw new PosError("La preparación cambió. Revisa la caja y el monto actualizados.");
+    await lockAvailableRegister(tx, actor, prepared.registerId, "sales.use");
+    if (prepared.reportedAmount !== null) throw new PosError("La diferencia está pendiente de revisión por un encargado.");
+    const openingAmount = prepared.openingAmount.toFixed(2);
+    if (openingAmount !== reportedAmount) {
+      await tx.cashOpening.update({ where: { id: prepared.id }, data: { reportedAmount } });
+      await tx.auditEvent.create({
+        data: {
+          actorId: actor.id, action: "cash.prepare.discrepancy", entity: "CashOpening", entityId: prepared.id,
+          metadata: { openingAmount, reportedAmount },
+        },
+      });
+      return false;
+    }
+    await createCashSession(tx, actor, prepared.registerId, openingAmount, prepared.id);
+    await tx.cashOpening.delete({ where: { id: prepared.id } });
+    return true;
   });
 }
 export async function closeCash(db: PrismaClient, actor: Principal, sessionId: string, counted: string) {

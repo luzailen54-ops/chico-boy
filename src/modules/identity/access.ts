@@ -2,7 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { getAuth } from "./auth";
 import { db } from "@/infrastructure/database";
-import { assertAccess, invoicePermissions, type Principal } from "./policy";
+import { assertAccess, CASH_OPENING_MANAGER_ROLES, CASH_OPENING_PERMISSION, invoicePermissions, type Principal } from "./policy";
 export async function getPrincipal(): Promise<Principal | null> {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
@@ -10,8 +10,12 @@ export async function getPrincipal(): Promise<Principal | null> {
     roles: { include: { role: { include: { permissions: true } } } }, locations: true,
   } });
   if (!user) return null;
+  const roles = user.roles.map(({ role }) => role.key);
+  const permissions = invoicePermissions(roles, [...new Set(user.roles.flatMap(({ role }) => role.permissions.map(p => p.permissionKey)))])
+    .filter(permission => permission !== CASH_OPENING_PERMISSION);
+  if (roles.some(role => CASH_OPENING_MANAGER_ROLES.includes(role))) permissions.push(CASH_OPENING_PERMISSION);
   return { id: user.id, active: user.active,
-    permissions: invoicePermissions(user.roles.map(r=>r.role.key),[...new Set(user.roles.flatMap(r => r.role.permissions.map(p => p.permissionKey)))]),
+    permissions,
     locationIds: user.locations.map(l => l.locationId) };
 }
 export async function requirePermission(permission: string, module?: string, locationId?: string) {

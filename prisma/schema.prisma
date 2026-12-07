@@ -11,12 +11,14 @@ model User {
   id            String    @id @default(uuid())
   name          String
   email         String    @unique
+  username      String?   @unique
   emailVerified Boolean   @default(false)
   image         String?
   active        Boolean   @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
+  cashOpening   CashOpening?
   accounts      Account[]
   roles         UserRole[]
   locations     LocationAccess[]
@@ -279,6 +281,17 @@ model CashRegister {
   locationId String
   active Boolean @default(true)
   sessions CashSession[]
+  pendingOpening CashOpening?
+}
+model CashOpening {
+  id String @id @default(uuid())
+  cashierId String @unique
+  cashier User @relation(fields: [cashierId], references: [id], onDelete: Cascade)
+  registerId String @unique
+  register CashRegister @relation(fields: [registerId], references: [id], onDelete: Restrict)
+  openingAmount Decimal @db.Decimal(14, 2)
+  reportedAmount Decimal? @db.Decimal(14, 2)
+  revision String
 }
 model CashSession {
  advances LayawayPayment[]

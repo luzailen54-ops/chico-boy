@@ -31,6 +31,16 @@ try{
  result=await cli('status',null,{DATABASE_URL:'postgresql://cloud_test:wrong@127.0.0.1:'+port+'/cloud_test'});assert.equal(result.code,1);assert.ok(!result.err.includes('wrong@'));assert.ok(result.err.includes('DATABASE_URL'));
  app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-p','3103','-H','127.0.0.1'],{cwd:root,env,stdio:'ignore',windowsHide:true});let ready=false;for(let i=0;i<60;i++){try{if((await fetch(env.BETTER_AUTH_URL+'/api/health')).ok){ready=true;break;}}catch{}await new Promise(ok=>setTimeout(ok,500));}assert.ok(ready,'Servidor de prueba listo');
  const login=await fetch(env.BETTER_AUTH_URL+'/api/auth/sign-in/email',{method:'POST',headers:{Origin:env.BETTER_AUTH_URL,'Content-Type':'application/json'},body:JSON.stringify({email:input.email,password:input.password})});assert.equal(login.status,200,await login.clone().text());const cookie=login.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');assert.equal((await fetch(env.BETTER_AUTH_URL+'/admin',{headers:{cookie}})).status,200);assert.equal((await fetch(env.BETTER_AUTH_URL+'/admin/pos',{headers:{cookie}})).status,200);
+ const username = 'chicoboy.admin';
+ await db.user.update({ where: { id: admin.id }, data: { username } });
+ const usernameLogin = await fetch(env.BETTER_AUTH_URL + '/api/auth/sign-in/username', {
+  method: 'POST',
+  headers: { Origin: env.BETTER_AUTH_URL, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ username, password: input.password })
+ });
+ assert.equal(usernameLogin.status, 200, await usernameLogin.clone().text());
+ const usernameCookie = usernameLogin.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+ assert.equal((await fetch(env.BETTER_AUTH_URL + '/admin', { headers: { cookie: usernameCookie } })).status, 200);
  console.log('NUBE VERIFICADA: base vacía, migraciones Prisma, seed, administrador de seis caracteres, acceso HTTP y POS, reejecución sin duplicar ni cambiar clave/configuración, historial local rechazado, conexión errada sin secretos. Datos aislados.');
 }catch(e){console.error(e.stack);process.exitCode=1;}
 finally{app?.kill();await db?.$disconnect();const binaries=await import(`@embedded-postgres/${process.platform==='win32'?'windows':process.platform}-${process.arch}`);if(pg.process){const result=spawnSync(binaries.pg_ctl,['-D',join(directory,'database'),'-m','fast','-w','-t','15','stop'],{stdio:'ignore',timeout:20000});pg.process=undefined;if(result.status!==0){console.error('Revisa el cierre del PostgreSQL aislado.');process.exitCode=1;}}}
