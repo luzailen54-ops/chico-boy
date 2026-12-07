@@ -65,11 +65,19 @@ export async function parseImport(bytes: Buffer, fileName: string, delimiter: ",
     for(let r=1;r<=ws.rowCount;r++) {
       const row:string[]=[];
       for(let c=1;c<=ws.columnCount;c++) {
-        const value=ws.getCell(r,c).value;
+        const cell=ws.getCell(r,c), value=cell.value;
         if(value===null || value===undefined) row.push("");
-        else if(typeof value==="string" || typeof value==="number" || typeof value==="boolean") row.push(String(value));
+        else if(typeof value==="number") row.push(String(value));
+        else if(typeof value==="string" || typeof value==="boolean") row.push(String(value));
         else if(typeof value==="object" && "richText" in value) row.push(value.richText.map(t=>t.text).join(""));
-        else throw new Error(`Hoja ${ws.name}, fila ${r}: convierte fórmulas, fechas y enlaces en valores simples.`);
+        else if("formula" in value || "sharedFormula" in value) {
+          const result=cell.result;
+          if(typeof result==="number" && Number.isFinite(result)) row.push(String(Number(result.toPrecision(15))));
+          else if(typeof result==="string" || typeof result==="boolean") row.push(String(result));
+          else throw new Error(`Hoja ${ws.name}, celda ${cell.address}: la fórmula no tiene un resultado válido guardado. Recalcúlala en Excel y guarda el archivo.`);
+        }
+        else if("hyperlink" in value) row.push(value.text || value.hyperlink);
+        else throw new Error(`Hoja ${ws.name}, celda ${cell.address}: escribe un número o texto válido.`);
       }
       records.push(row);
     }
