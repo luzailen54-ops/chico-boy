@@ -7,8 +7,12 @@ function csvCell(value:unknown) { let text=String(value??""); if(/^[\s]*[=+\-@]/
 export async function GET(request:Request) {
   try {
     const params=new URL(request.url).searchParams,type=params.get("type"),format=params.get("format")??"csv";if(!["csv","xlsx"].includes(format))return Response.json({error:"Formato no válido."},{status:400});let rows:unknown[][];let name:string;
-    if(type==="stock-template") {
-      await requirePermission("inventory.manage","inventory");await requirePermission("inventory.manage","imports");rows=[["Código del producto","Descripción del producto","Cantidad","Costo unitario","Precio de venta","Precio general 2","Mínimo sobre costo %","Precio al por mayor","Descuento máximo general %","Descuento máximo mayorista %","Permitir precio manual","Descuento máximo general RD$ / unidad","Descuento máximo mayorista RD$ / unidad",...Object.values(STOCK_CATALOG_LABELS)]];name="plantilla-inventario-inicial";
+    if(type==="stock-template" || type==="stock-template-full") {
+      await requirePermission("inventory.manage","inventory");
+      await requirePermission("inventory.manage","imports");
+      const basic=["Código del producto","Descripción del producto","Cantidad","Costo unitario","Precio de venta"];
+      rows=[type==="stock-template" ? basic : [...basic,"Precio general 2","Mínimo sobre costo %","Precio al por mayor","Descuento máximo general %","Descuento máximo mayorista %","Permitir precio manual","Descuento máximo general RD$ / unidad","Descuento máximo mayorista RD$ / unidad",...Object.values(STOCK_CATALOG_LABELS)]];
+      name=type==="stock-template" ? "plantilla-inventario-inicial" : "plantilla-inventario-completa";
     } else if(type==="inventory") {
       const actor=await requirePermission("inventory.read","inventory");const where=actor.permissions.includes("inventory.all")?{}:{locationId:{in:actor.locationIds}};
       const balances=await db.stockBalance.findMany({where,include:{product:true,location:true},take:10001});if(balances.length>10000)return Response.json({error:"La exportación supera 10000 filas."},{status:413});
