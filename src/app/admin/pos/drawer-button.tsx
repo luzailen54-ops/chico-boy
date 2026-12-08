@@ -21,6 +21,7 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [request,setRequest]=useState(initial);
   const [command,setCommand]=useState<{token:string;expires:number}|null>(null);
+  const [attempted,setAttempted]=useState(false);
   const requestId=request?.id, status=request?.status;
 
   useEffect(()=>{
@@ -51,11 +52,20 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
     if(status==="SENDING"||status==="SENT"||status==="FAILED"){
       setMessage("");
       setCommand(null);
+      setAttempted(false);
     }
   },[status]);
 
+  useEffect(()=>{
+    if(!attempted||status!=="APPROVED")return;
+    const timer=setTimeout(()=>{
+      setMessage("Chico Boy no recibió respuesta del conector. En esta PC ejecuta VERIFICAR-CAJON-USB.cmd y comprueba que su URL coincida con la del navegador.");
+    },9000);
+    return ()=>clearTimeout(timer);
+  },[attempted,status,command]);
+
   async function ask(recipient:string,reason:string,password?:string){
-    setBusy(true);setMessage("");setCommand(null);
+    setBusy(true);setMessage("");setCommand(null);setAttempted(false);
     try{
       const result=await requestDrawerAction(sessionId,recipient,reason);
       if(result.error){setMessage(result.error);return;}
@@ -72,7 +82,7 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
 
   async function prepare(){
     if(!requestId)return;
-    setBusy(true);setMessage("");
+    setBusy(true);setMessage("");setAttempted(false);
     try{
       const result=await drawerTokenAction(requestId);
       if(result.error){setMessage(result.error);return;}
@@ -84,7 +94,7 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
   const button="rounded-lg border border-teal-600 px-3 py-2 text-xs font-semibold text-teal-800";
   return <div className="flex flex-wrap items-center gap-2">
     {status==="APPROVED"?(command
-      ?<a className={button} href={`chicoboy-drawer://open/${command.token}`} onClick={()=>setMessage("Si el navegador pregunta, permite abrir el conector de Chico Boy.")}>Abrir cajón USB</a>
+      ?<a className={button} href={`chicoboy-drawer://open/${command.token}`} onClick={()=>{setAttempted(true);setMessage("Esperando al conector de Windows…");}}>Abrir cajón USB</a>
       :<button type="button" className={button} disabled={busy} onClick={()=>void prepare()}>Preparar apertura USB</button>
     ):status==="SENDING"?null:
       <button type="button" className={button} disabled={busy} onClick={()=>{setMessage("");setOpen(true);}}>

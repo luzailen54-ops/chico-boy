@@ -27,10 +27,26 @@ export function averageCost(oldQuantity: number, oldCost: number, incoming: numb
   return roundedDivide(BigInt(oldQuantity) * BigInt(oldCost) + BigInt(incoming) * BigInt(newCost), BigInt(oldQuantity + incoming));
 }
 export const itemSchema = z.object({ productId: z.uuid(), quantity: z.coerce.number().int().min(1).max(1_000_000), cost: z.string().optional(), priceMode:z.enum(["RETAIL","RETAIL2","WHOLESALE","MANUAL"]).default("RETAIL"),discountPercent:z.string().default("0"),discountType:z.enum(["PERCENT","AMOUNT"]).default("PERCENT"),discountAmount:z.string().default("0"),finalUnitPrice:z.string().optional(),manualPrice:z.string().nullable().optional(),pricing:z.object({retailPrice2:z.string().nullable().optional(),minMarkupPercent:z.string().nullable().optional(),wholesalePrice:z.string().nullable().optional(),maxRetailDiscountAmount:z.string().nullable().optional(),maxWholesaleDiscountAmount:z.string().nullable().optional(),maxRetailDiscount:z.string().nullable().optional(),maxWholesaleDiscount:z.string().nullable().optional(),allowManualPrice:z.boolean().optional()}).optional() });
-export const itemsSchema = z.array(itemSchema).min(1).max(100).superRefine((items, ctx) => {
+const distinctItemsSchema = z.array(itemSchema).max(100).superRefine((items, ctx) => {
   if (new Set(items.map(i => i.productId)).size !== items.length) ctx.addIssue({ code: "custom", message: "No repitas productos; cambia la cantidad de su fila." });
 });
-export const saleSchema = z.object({ correctionOfId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),key: z.uuid(), sessionId: z.uuid(), customerName: z.string().trim().max(150), customerId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),approvalId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()), discount: z.string(), payments:z.array(z.object({method:z.enum(["CASH","CARD","TRANSFER"]),amount:z.string(),bankId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),reference:z.string().max(100).optional()})).min(1).max(10).optional(),paymentMethod: z.enum(["CASH", "CARD", "TRANSFER","MIXED"]), tendered: z.string(), items: itemsSchema });
+export const itemsSchema = distinctItemsSchema.min(1);
+const serviceAmountSchema=z.string().transform((value,ctx)=>{
+  try{return amount(units(value));}
+  catch{ctx.addIssue({code:"custom",message:"Usa un importe en pesos con hasta dos decimales."});return z.NEVER;}
+}).optional();
+export const SALE_SERVICES = [
+  { field:"shippingAmount", label:"Mensajería", account:"4102" },
+  { field:"repairAmount", label:"Reparación", account:"4103" },
+] as const;
+
+export function saleRevenue(total:number, services:{shippingAmount?:unknown;repairAmount?:unknown}) {
+  const serviceLines=SALE_SERVICES.map(service=>({account:service.account,cents:units(services[service.field]??0)}));
+  const merchandise=total-serviceLines.reduce((sum,line)=>sum+line.cents,0);
+  if(merchandise<0)throw new PosError("Los servicios superan el total de la factura.");
+  return [{account:"4101",cents:merchandise},...serviceLines].filter(line=>line.cents>0);
+}
+export const saleSchema = z.object({ correctionOfId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),key: z.uuid(), sessionId: z.uuid(), customerName: z.string().trim().max(150), customerId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),approvalId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()), discount: z.string(), payments:z.array(z.object({method:z.enum(["CASH","CARD","TRANSFER"]),amount:z.string(),bankId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),reference:z.string().max(100).optional()})).min(1).max(10).optional(),paymentMethod: z.enum(["CASH", "CARD", "TRANSFER","MIXED"]), tendered: z.string(), items: distinctItemsSchema, shippingAmount:serviceAmountSchema, repairAmount:serviceAmountSchema }).refine(sale=>sale.items.length>0||Number(sale.shippingAmount)>0||Number(sale.repairAmount)>0,"Agrega al menos un producto o un servicio con importe.");
 export const receiptSchema = z.object({ key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150), reference: z.string().trim().min(1).max(150), items: itemsSchema });
 export function dateRange(from?: string, to?: string) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -41,5 +57,5 @@ export function dateRange(from?: string, to?: string) {
   if (start > end) throw new PosError("La fecha inicial debe ser anterior a la final.");
   return { from: start, to: end, gte: new Date(`${start}T00:00:00-04:00`), lt: new Date(new Date(`${end}T00:00:00-04:00`).getTime() + 86_400_000) };
 }
-export const ACCOUNTS: Record<string, string> = { "1101": "Cobros en efectivo", "1102": "Cobros por tarjeta / transferencia", "1201": "Inventario", "2101": "Mercancía recibida pendiente de pago", "2301":"Anticipos de clientes por apartados", "3101": "Saldo inicial de inventario", "3102": "Ajustes de inventario por importación", "4101": "Ventas netas", "5101": "Costo de ventas", "5102": "Redondeo de valoración", "5103": "Bajas y mercancía no recuperada al costo" };
+export const ACCOUNTS: Record<string, string> = { "1101": "Cobros en efectivo", "1102": "Cobros por tarjeta / transferencia", "1201": "Inventario", "2101": "Mercancía recibida pendiente de pago", "2301":"Anticipos de clientes por apartados", "3101": "Saldo inicial de inventario", "3102": "Ajustes de inventario por importación", "4101": "Ventas netas de mercancía", "4102":"Ingresos por mensajería", "4103":"Ingresos por reparaciones", "5101": "Costo de ventas", "5102": "Redondeo de valoración", "5103": "Bajas y mercancía no recuperada al costo" };
 export const money = (value: unknown) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP" }).format(Number(value));

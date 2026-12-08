@@ -335,9 +335,12 @@ model PosSale {
   customerId String?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   approvalId String? @unique
+  priceApproval PriceApproval? @relation("AppliedPriceApproval", fields:[approvalId], references:[id], onDelete: Restrict)
   customerName String @default("Consumidor")
   receiptCustomerPhone String @default("")
   receiptNote String @default("")
+  shippingAmount Decimal? @db.Decimal(14, 2)
+  repairAmount Decimal? @db.Decimal(14, 2)
   receiptEditedAt DateTime?
   subtotal Decimal @db.Decimal(14, 2)
   discount Decimal @db.Decimal(14, 2)
@@ -351,6 +354,8 @@ model PosSale {
   @@index([createdAt])
 }
 model PosSaleItem {
+  minimumExceptionApprovalId String?
+  minimumExceptionApproval PriceApproval? @relation("MinimumExceptionApproval", fields:[minimumExceptionApprovalId], references:[id], onDelete: Restrict)
   minimumUnitPrice Decimal? @db.Decimal(14, 2)
   minimumMarkupPercent Decimal? @db.Decimal(6, 2)
   discountType String @default("PERCENT")
@@ -563,6 +568,8 @@ model AuditEvent {
 }
 
 model PriceApproval {
+ sale PosSale? @relation("AppliedPriceApproval")
+ exceptions PosSaleItem[] @relation("MinimumExceptionApproval")
  id String @id @default(uuid())
  saleKey String
  requestedById String

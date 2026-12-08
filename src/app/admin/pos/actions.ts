@@ -8,9 +8,10 @@ import { AccessError } from "@/shared/errors";
 import { ZodError,z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { saleFailure } from "@/modules/pos/sale-failure";
 function message(error:unknown) {
   if(error instanceof PosError || error instanceof AccessError) return error.message;
-  if(error instanceof ZodError || error instanceof SyntaxError) return "Revisa los campos y agrega al menos un producto válido.";
+  if(error instanceof ZodError || error instanceof SyntaxError) return "Revisa los campos y agrega al menos un producto o un servicio válido.";
   return "No se pudo registrar. Actualiza la pantalla y revisa tus datos; si reintentas una venta, conserva su referencia para evitar duplicarla.";
 }
 function refresh(){for(const p of ["/admin","/admin/pos","/admin/inventario","/admin/entradas","/admin/reportes","/admin/contabilidad","/catalogo"]) revalidatePath(p); revalidatePath("/producto","layout");}
@@ -50,10 +51,10 @@ export async function closeAction(form:FormData) {
   refresh();redirect(`/admin/pos?${error?`error=${encodeURIComponent(error)}`:"closed=1"}`);
 }
 export async function saleAction(form:FormData) {
-  let error="",id="";
+  let id="";
   const key=String(form.get("key")??"");
-  try {const actor=await requirePermission("sales.use","sales"); const sale=await confirmSale(db,actor,{...Object.fromEntries(form),tendered:String(form.get("tendered")??"0"),payments:form.get("payments")?JSON.parse(String(form.get("payments"))):undefined,items:JSON.parse(String(form.get("items")))});id=sale.id;}catch(e){error=message(e);}
-  refresh();redirect(error?`/admin/pos?error=${encodeURIComponent(error)}&retry=${encodeURIComponent(key)}`:`/admin/pos/ventas/${id}`);
+  try {const actor=await requirePermission("sales.use","sales"); const sale=await confirmSale(db,actor,{...Object.fromEntries(form),tendered:String(form.get("tendered")??"0"),payments:form.get("payments")?JSON.parse(String(form.get("payments"))):undefined,items:JSON.parse(String(form.get("items")))});id=sale.id;}catch(e){return {error:saleFailure(e,key)};}
+  refresh();redirect(`/admin/pos/ventas/${id}`);
 }
 export async function receiptAction(form:FormData) {
   let error="";

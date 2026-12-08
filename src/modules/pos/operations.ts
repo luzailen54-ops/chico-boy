@@ -4,7 +4,7 @@ import {assertMinimumSale,reviewedMinimum} from "./price-floor";
 import type { PrismaClient, Prisma } from "@/generated/client-commercial/client";
 import { randomUUID } from "node:crypto";
 import { assertAccess, CASH_OPENING_PERMISSION, type Principal } from "@/modules/identity/policy";
-import { PosError, units, amount, averageCost, extendedCost, saleSchema, receiptSchema } from "./domain";
+import { PosError, units, amount, averageCost, extendedCost, saleSchema, receiptSchema, saleRevenue } from "./domain";
 import {paymentPlan} from "./payments";
 import {priceLine,productPricingSchema} from "./pricing";
 import {pricingContext,validateApproval} from "./approvals";
@@ -170,6 +170,7 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
     const context=await pricingContext(tx,data);
     const approved=await validateApproval(tx,actor,data.approvalId,context.fingerprint,register.locationId);
     const commercialDocument=commercial?await tx.commercialDocument.findUniqueOrThrow({where:{id:commercial.documentId}}):null;
+    if(commercial&&(data.shippingAmount!==undefined||data.repairAmount!==undefined))throw new PosError("Registra los servicios en una venta directa.");
     const commercialItems=commercialDocument?readCommercialItems(commercialDocument.items):[];
     if(commercialDocument&&(commercialDocument.status!=="OPEN"||commercialDocument.locationId!==register.locationId||commercialItems.length!==data.items.length||(commercialDocument.kind==="LAYAWAY")!==commercial!.prepaid))throw new PosError("Documento comercial no válido para esta venta.");
     const items = [],discountOverrides:{productId:string;configuredLimit:string;discount:string;authority:string}[]=[];
@@ -190,9 +191,11 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
         ?assertMinimumSale(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label)
         :reviewedMinimum(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label,approvedCost);
       const price = units(priced.unitPrice), cost = units(balance.averageCost, 4);
-      items.push({minimumUnitPrice:minimum.price,minimumMarkupPercent:minimum.markup,discountType:priced.discountType,discountUnitAmount:priced.discountUnitAmount,priceMode:priced.priceMode,discountPercent:priced.discountPercent,lineDiscount:amount(priced.discount), productId: product.id, sku: product.sku, name: product.name, quantity: line.quantity, unitPrice: amount(price), unitCost: amount(cost,4), lineTotal: amount(priced.total), costTotal: amount(extendedCost(cost,balance.onHand)-extendedCost(cost,balance.onHand-line.quantity)) });
+      items.push({minimumUnitPrice:minimum.price,minimumMarkupPercent:minimum.markup,minimumExceptionApprovalId:approved&&priced.total<minimum.cents*line.quantity?data.approvalId:undefined,discountType:priced.discountType,discountUnitAmount:priced.discountUnitAmount,priceMode:priced.priceMode,discountPercent:priced.discountPercent,lineDiscount:amount(priced.discount), productId: product.id, sku: product.sku, name: product.name, quantity: line.quantity, unitPrice: amount(price), unitCost: amount(cost,4), lineTotal: amount(priced.total), costTotal: amount(extendedCost(cost,balance.onHand)-extendedCost(cost,balance.onHand-line.quantity)) });
     }
-    const subtotal = items.reduce((n,i) => n + units(i.unitPrice)*i.quantity,0), discount = items.reduce((n,i)=>n+units(i.lineDiscount),0), total = subtotal - discount;
+    const services={shippingAmount:data.shippingAmount??null,repairAmount:data.repairAmount??null};
+    const subtotal = items.reduce((n,i) => n + units(i.unitPrice)*i.quantity,0) + units(services.shippingAmount??0) + units(services.repairAmount??0);
+    const discount = items.reduce((n,i)=>n+units(i.lineDiscount),0), total = subtotal - discount;
     const costTotal = items.reduce((n,i) => n + units(i.costTotal),0);
     if (total <= 0 || discount > subtotal) throw new PosError("El descuento debe dejar un total mayor que cero.");
     const paymentInputs=data.payments??[{method:data.paymentMethod as "CASH"|"CARD"|"TRANSFER",amount:data.paymentMethod==="CASH"?data.tendered:amount(total)}];
@@ -201,11 +204,16 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
     if(commercial?.prepaid){const previousPayments=await tx.layawayPayment.findMany({where:{documentId:commercial.documentId},orderBy:{number:"asc"}});if(previousPayments.reduce((n,p)=>n+units(p.amount),0)!==total)throw new PosError("El apartado debe estar totalmente pagado.");const grouped=new Map<string,{method:string;bankId:string|null;bankName:string|null;reference:string;amount:string;tendered:string;fromLayaway:boolean}>();for(const payment of previousPayments){const key=payment.method+":"+(payment.bankId??"");const previous=grouped.get(key),value=units(previous?.amount??0)+units(payment.amount);grouped.set(key,{method:payment.method,bankId:payment.bankId,bankName:payment.bankName,reference:"Anticipos de apartado #"+commercialDocument!.number,amount:amount(value),tendered:amount(value),fromLayaway:true});}paymentRows.push(...grouped.values());plan.paymentMethod=paymentRows.length>1?"MIXED":paymentRows[0].method;plan.tendered=total;plan.change=0;
     }else for(const p of plan.rows){let bankName:string|null=null;if(p.method==="TRANSFER"){await tx.$queryRaw`SELECT id FROM "Bank" WHERE id=${p.bankId} FOR SHARE`;const bank=await tx.bank.findFirst({where:{id:p.bankId!,active:true}});if(!bank)throw new PosError("Banco inactivo o no disponible.");bankName=bank.name;}paymentRows.push({...p,bankName,fromLayaway:false});}
     const tendered=plan.tendered;
-    const sale = await tx.posSale.create({ data: { commercialDocumentId:commercial?.documentId,correctionOfId, key: data.key, sessionId: session.id, createdById: actor.id, customerId:context.customer?.id,approvalId:approved?data.approvalId:undefined,customerName: context.customer?.name || data.customerName || "Consumidor", subtotal: amount(subtotal), discount: amount(discount), total: amount(total), costTotal: amount(costTotal), paymentMethod: plan.paymentMethod, tendered: amount(tendered), change: amount(plan.change),payments:{create:paymentRows}, items: { create: items } } });
-    await tx.inventoryDocument.create({ data: { idempotencyKey: `sale:${sale.id}`, type: "SALE", status: "POSTED", createdById: actor.id, reason: `Venta interna #${sale.number}`, reference: sale.id, postedAt: new Date(), movements: { create: items.map(i => ({ productId: i.productId, locationId: register.locationId, quantity: -i.quantity })) } } });
+    const sale = await tx.posSale.create({ data: { commercialDocumentId:commercial?.documentId,correctionOfId, key: data.key, sessionId: session.id, createdById: actor.id, customerId:context.customer?.id,approvalId:approved?data.approvalId:undefined,customerName: context.customer?.name || data.customerName || "Consumidor", subtotal: amount(subtotal), discount: amount(discount), total: amount(total), costTotal: amount(costTotal), ...services, paymentMethod: plan.paymentMethod, tendered: amount(tendered), change: amount(plan.change),payments:{create:paymentRows}, items: { create: items } } });
+    if(items.length)await tx.inventoryDocument.create({ data: { idempotencyKey: `sale:${sale.id}`, type: "SALE", status: "POSTED", createdById: actor.id, reason: `Venta interna #${sale.number}`, reference: sale.id, postedAt: new Date(), movements: { create: items.map(i => ({ productId: i.productId, locationId: register.locationId, quantity: -i.quantity })) } } });
     for (const i of items) await tx.stockBalance.update({ where: { productId_locationId: { productId: i.productId, locationId: register.locationId } }, data: { onHand: { decrement: i.quantity } } });
-    await journal(tx,actor,`sale:${sale.id}`,`Venta interna #${sale.number}`, [...(commercial?.prepaid?[{account:"2301",debit:total,credit:0}]:paymentRows.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:units(p.amount),credit:0}))), { account: "4101", debit: 0, credit: total }, { account: "5101", debit: costTotal, credit: 0 }, { account: "1201", debit: 0, credit: costTotal }]);
+    await journal(tx,actor,`sale:${sale.id}`,`Venta interna #${sale.number}`, [
+      ...(commercial?.prepaid?[{account:"2301",debit:total,credit:0}]:paymentRows.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:units(p.amount),credit:0}))),
+      ...saleRevenue(total,services).map(({account,cents})=>({account,debit:0,credit:cents})),
+      ...(items.length?[{account:"5101",debit:costTotal,credit:0},{account:"1201",debit:0,credit:costTotal}]:[]),
+    ]);
     if(approved)await tx.priceApproval.update({where:{id:data.approvalId!},data:{usedAt:new Date()}});
+    await tx.priceApproval.updateMany({where:{saleKey:data.key,requestedById:actor.id,usedAt:null,status:{in:["PENDING","APPROVED","ADJUSTED"]}},data:{status:"SUPERSEDED"}});
     await tx.auditEvent.create({ data: { actorId: actor.id, action: "sale.confirm", entity: "PosSale", entityId: sale.id, metadata:{commercialDocumentId:commercial?.documentId??null,manualDiscounts:discountOverrides,customerId:context.customer?.id??null,approvalId:approved?data.approvalId:null,wholesaleException:!context.customer?.wholesale&&data.items.some(i=>i.priceMode==="WHOLESALE"),manualPrices:data.items.filter(i=>i.manualPrice).map(i=>({productId:i.productId,price:i.manualPrice}))} } });
     return sale;
 }
