@@ -251,6 +251,11 @@ model CompanyBranding {
   printLogoVersion String?
   paper String @default("THERMAL80")
   printerProfile String @default("GENERIC80")
+  printLogoScale Int @default(100)
+  printLogoX Int @default(50)
+  printLogoY Int @default(0)
+  receiptAlignment String @default("left")
+  receiptFont String @default("system")
   updatedAt DateTime @updatedAt
 }
 model Company {
@@ -260,6 +265,8 @@ model Company {
   name String
   rnc String?
   address String @default("")
+  phone String @default("")
+  alternatePhone String @default("")
   currency String @default("DOP") @db.Char(3)
   branches Branch[]
 }
@@ -329,6 +336,9 @@ model PosSale {
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   approvalId String? @unique
   customerName String @default("Consumidor")
+  receiptCustomerPhone String @default("")
+  receiptNote String @default("")
+  receiptEditedAt DateTime?
   subtotal Decimal @db.Decimal(14, 2)
   discount Decimal @db.Decimal(14, 2)
   total Decimal @db.Decimal(14, 2)
@@ -556,6 +566,7 @@ model PriceApproval {
  id String @id @default(uuid())
  saleKey String
  requestedById String
+ assignedToId String?
  approvedById String?
  locationId String
  fingerprint String
@@ -567,6 +578,7 @@ model PriceApproval {
  createdAt DateTime @default(now())
  @@index([status, createdAt])
  @@index([saleKey, requestedById])
+ @@index([assignedToId, status, expiresAt])
 }
 
 model Bank {

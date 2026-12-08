@@ -9,6 +9,18 @@ export function minimumSalePrice(cost:unknown,companyMarkup:unknown,productMarku
 }
 export function assertMinimumSale(total:number,quantity:number,cost:unknown,companyMarkup:unknown,productMarkup?:unknown|null,label="Producto"){
  const minimum=minimumSalePrice(cost,companyMarkup,productMarkup),required=minimum.cents*quantity;amount(required);
- if(total<required)throw new PosError(`${label}: el precio final con descuentos queda por debajo del mínimo de RD$ ${minimum.price} por unidad (costo más ${minimum.markup} %). Selecciona otra tarifa o corrige el precio; una autorización no permite saltar este mínimo.`);
+ if(total<required)throw new PosError(`${label}: el precio final con descuentos queda por debajo del mínimo de RD$ ${minimum.price} por unidad (costo más ${minimum.markup} %).`);
+ return minimum;
+}
+
+export function reviewedMinimum(total:number, quantity:number, cost:unknown, companyMarkup:unknown, productMarkup:unknown, label:string, approvedCost?:string) {
+ const minimum=minimumSalePrice(cost,companyMarkup,productMarkup);
+ const costUnits=units(cost,4);
+ const required=minimum.cents*quantity;
+ amount(required);
+ if(BigInt(total)*100n<BigInt(costUnits)*BigInt(quantity))throw new PosError(`${label}: el precio está por debajo del costo. Corrige el importe antes de continuar.`);
+ if(total<required && approvedCost!==amount(costUnits,4)) {
+  throw new PosError(`${label}: se requiere una autorización para vender por debajo del mínimo de RD$ ${minimum.price} por unidad. Si el costo cambió, solicita una nueva autorización.`);
+ }
  return minimum;
 }

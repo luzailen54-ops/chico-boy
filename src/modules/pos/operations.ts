@@ -1,6 +1,6 @@
 import {readCommercialItems,snapshotPrice} from "@/modules/commercial/domain";
 import {cashExpected} from "./cash-balance";
-import {assertMinimumSale} from "./price-floor";
+import {assertMinimumSale,reviewedMinimum} from "./price-floor";
 import type { PrismaClient, Prisma } from "@/generated/client-commercial/client";
 import { randomUUID } from "node:crypto";
 import { assertAccess, CASH_OPENING_PERMISSION, type Principal } from "@/modules/identity/policy";
@@ -182,9 +182,14 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
       if (balance.onHand - balance.reserved < line.quantity) throw new PosError(`Existencias insuficientes: ${product.sku}.`);
       if (balance.averageCost === null) throw new PosError(`Define el costo inicial de ${product.sku} antes de vender.`);
       const committed=commercialItems.find(i=>i.productId===product.id);if(commercialDocument&&(!committed||committed.quantity!==line.quantity))throw new PosError("La venta debe coincidir con el documento comercial.");
-      const priced=committed?snapshotPrice(committed):priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:approved||actor.permissions.includes("sales.wholesale.override"),manualAllowed:actor.permissions.includes("sales.price.manual"),discountAllowed:actor.permissions.includes("sales.discount.manual"),discountOverride:actor.permissions.includes("sales.discount.manual")});
-      if(priced.discountOverrideUsed)discountOverrides.push({productId:product.id,configuredLimit:amount(priced.configuredDiscountLimit),discount:amount(priced.discount),authority:actor.permissions.includes("sales.discount.manual")?"USER_PERMISSION":"SUPERVISOR_APPROVAL"});
-      const minimum=assertMinimumSale(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,`${product.sku} · ${product.name}`);
+      const priced=committed?snapshotPrice(committed):priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:!!approved||actor.permissions.includes("sales.wholesale.override"),manualAllowed:!!approved||actor.permissions.includes("sales.price.manual"),discountAllowed:!!approved||actor.permissions.includes("sales.discount.manual"),discountOverride:!!approved||actor.permissions.includes("sales.discount.manual")});
+      if(!committed&&priced.discountOverrideUsed&&!approved)throw new PosError(`${product.sku}: el descuento supera el máximo aprobado. Solicita autorización.`);
+      if(priced.discountOverrideUsed)discountOverrides.push({productId:product.id,configuredLimit:amount(priced.configuredDiscountLimit),discount:amount(priced.discount),authority:approved?"SUPERVISOR_APPROVAL":"USER_PERMISSION"});
+      const label=`${product.sku} · ${product.name}`;
+      const approvedCost=approved?.items.find(item=>item.productId===product.id)?.approvedCost;
+      const minimum=committed
+        ?assertMinimumSale(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label)
+        :reviewedMinimum(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label,approvedCost);
       const price = units(priced.unitPrice), cost = units(balance.averageCost, 4);
       items.push({minimumUnitPrice:minimum.price,minimumMarkupPercent:minimum.markup,discountType:priced.discountType,discountUnitAmount:priced.discountUnitAmount,priceMode:priced.priceMode,discountPercent:priced.discountPercent,lineDiscount:amount(priced.discount), productId: product.id, sku: product.sku, name: product.name, quantity: line.quantity, unitPrice: amount(price), unitCost: amount(cost,4), lineTotal: amount(priced.total), costTotal: amount(extendedCost(cost,balance.onHand)-extendedCost(cost,balance.onHand-line.quantity)) });
     }
