@@ -2,6 +2,7 @@ import {it,expect} from 'vitest';
 import {minimumSalePrice,assertMinimumSale,markupSchema,reviewedMinimum} from '@/modules/pos/price-floor';
 import {adjustDraftPrices,validateApproval} from '@/modules/pos/approvals';
 import {saleSchema} from '@/modules/pos/domain';
+import {discountSalesWhere} from '@/modules/pos/daily-discounts';
 import {priceLine} from '@/modules/pos/pricing';
 it('calcula sobre costo y permite solo elevar el mínimo por producto',()=>{expect(minimumSalePrice('100','10')).toMatchObject({price:'110.00',markup:'10.00'});expect(minimumSalePrice('100','10','20')).toMatchObject({price:'120.00',markup:'20.00'});expect(minimumSalePrice('100','10','5').price).toBe('110.00');});
 it('redondea al centavo superior sin permitir precios menores por fracciones de costo',()=>{expect(minimumSalePrice('100.0001','10').price).toBe('110.01');expect(minimumSalePrice('0.0001','10').price).toBe('0.01');expect(minimumSalePrice('0','10').price).toBe('0.00');});
@@ -12,6 +13,16 @@ it('acepta una excepción entre el costo y el mínimo solo con autorización par
  expect(review(10500,'100','100.0000').price).toBe('110.00');
  expect(()=>review(10500,'102','100.0000')).toThrow('costo cambió');
  expect(()=>review(9999,'100','100.0000')).toThrow('debajo del costo');
+});
+it('el filtro de descuentos del día conserva la ubicación y excluye facturas anuladas',()=>{
+ const actor={id:'cajero',active:true,permissions:['sales.use'],locationIds:['almacen']};
+ expect(discountSalesWhere(actor,'2026-12-08')).toEqual({
+  createdAt:{gte:new Date('2026-12-08T04:00:00Z'),lt:new Date('2026-12-09T04:00:00Z')},
+  cancellation:null,session:{register:{locationId:{in:['almacen']}}},createdById:'cajero',
+ });
+ const supervisor=discountSalesWhere({...actor,permissions:['sales.use','sales.read']},'2026-12-08');
+ expect(supervisor).not.toHaveProperty('createdById');
+ expect(supervisor).toHaveProperty('session.register.locationId.in',['almacen']);
 });
 it('un ajuste reemplaza el descuento de esa línea y conserva los demás productos',()=>{
  const id='00000000-0000-4000-8000-000000000001', other='00000000-0000-4000-8000-000000000004';

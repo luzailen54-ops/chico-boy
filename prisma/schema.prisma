@@ -581,6 +581,23 @@ model PriceApproval {
  @@index([assignedToId, status, expiresAt])
 }
 
+model DrawerOpeningRequest {
+ id String @id @default(uuid())
+ sessionId String
+ locationId String
+ requestedById String
+ assignedToId String
+ reason String
+ status String @default("PENDING")
+ expiresAt DateTime
+ tokenHash String? @unique
+ tokenExpiresAt DateTime?
+ claimedAt DateTime?
+ createdAt DateTime @default(now())
+ @@index([assignedToId, status, expiresAt])
+ @@index([sessionId, requestedById, createdAt])
+}
+
 model Bank {
  advances LayawayPayment[]
  id String @id @default(uuid())

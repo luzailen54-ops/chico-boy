@@ -1,6 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {returnPlan,cancellationSchema} from '@/modules/pos/cancellation-plan';
 import {editReceipt} from '@/modules/pos/receipt-edit';
+import {claimDrawerToken,issueDrawerToken,reportDrawerResult} from '@/modules/pos/drawer-opening';
 it('reintegra unidades al costo original mezclándolo con el saldo actual',()=>{expect(returnPlan({quantity:5,cost:'20.0000'},{quantity:5,unitCost:'10.0000'},true)).toEqual({quantity:10,cost:'15.0000',delta:5000});});
 it('mercancía no devuelta conserva existencia y costo',()=>{expect(returnPlan({quantity:4,cost:null},{quantity:2,unitCost:'20.0000'},false)).toEqual({quantity:4,cost:null,delta:0});});
 it('valora devoluciones cuando no queda stock y rechaza saldo sin valorar o excesivo',()=>{expect(returnPlan({quantity:0,cost:null},{quantity:2,unitCost:'12.3456'},true)).toEqual({quantity:2,cost:'12.3456',delta:2469});expect(()=>returnPlan({quantity:1,cost:null},{quantity:1,unitCost:'10'},true)).toThrow('costo');expect(()=>returnPlan({quantity:1000000,cost:'1'},{quantity:1,unitCost:'1'},true)).toThrow('máxima');});
@@ -29,4 +30,34 @@ it('edita los datos impresos y audita el cambio sin consultar una caja abierta',
  tx.userRole.count.mockResolvedValueOnce(0);
  await expect(editReceipt(db as never,actor,input)).rejects.toThrow('Solo un administrador o supervisor');
  expect(tx.posSale.update).toHaveBeenCalledTimes(1);
+});
+
+it('una orden aprobada del cajón es de un solo uso y guarda solo el hash',async()=>{
+ const actor={id:'cajero',active:true,permissions:['sales.use'],locationIds:['local']};
+ const row={
+  id:'solicitud',sessionId:'sesion',requestedById:actor.id,assignedToId:'supervisor',locationId:'local',status:'APPROVED',
+  expiresAt:new Date(Date.now()+30000),tokenHash:null as string|null,tokenExpiresAt:null as Date|null,claimedAt:null as Date|null,
+ };
+ const tx={
+  $queryRaw:vi.fn(),
+  cashSession:{findFirst:async()=>({register:{locationId:'local'}})},moduleSetting:{findUnique:async()=>({enabled:true})},
+  user:{findFirst:async()=>({id:'supervisor',active:true,roles:[{role:{permissions:[{permissionKey:'sales.approve'}]}}],locations:[{locationId:'local'}]})},
+  drawerOpeningRequest:{
+   findUnique:async ({where}:{where:{tokenHash?:string}})=>!where.tokenHash||where.tokenHash===row.tokenHash?row:null,
+   update:async({data}:{data:Partial<typeof row>})=>Object.assign(row,data),
+  },
+  auditEvent:{create:vi.fn()},
+ };
+ const db={$transaction:async (run:(value:typeof tx)=>Promise<unknown>)=>run(tx)};
+ const token=await issueDrawerToken(db as never,actor,row.id);
+ expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+ expect(row.tokenHash).not.toBe(token);
+ await expect(claimDrawerToken(db as never,token+"a")).rejects.toThrow('no disponible');
+ await claimDrawerToken(db as never,token);
+ expect(row.status).toBe('SENDING');
+ await expect(claimDrawerToken(db as never,token)).rejects.toThrow('utilizada');
+ await reportDrawerResult(db as never,token,true);
+ expect(row.status).toBe('SENT');
+ expect(row.tokenHash).toBeNull();
+ await expect(issueDrawerToken(db as never,actor,row.id)).rejects.toThrow('no está disponible');
 });

@@ -182,9 +182,8 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
       if (balance.onHand - balance.reserved < line.quantity) throw new PosError(`Existencias insuficientes: ${product.sku}.`);
       if (balance.averageCost === null) throw new PosError(`Define el costo inicial de ${product.sku} antes de vender.`);
       const committed=commercialItems.find(i=>i.productId===product.id);if(commercialDocument&&(!committed||committed.quantity!==line.quantity))throw new PosError("La venta debe coincidir con el documento comercial.");
-      const priced=committed?snapshotPrice(committed):priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:!!approved||actor.permissions.includes("sales.wholesale.override"),manualAllowed:!!approved||actor.permissions.includes("sales.price.manual"),discountAllowed:!!approved||actor.permissions.includes("sales.discount.manual"),discountOverride:!!approved||actor.permissions.includes("sales.discount.manual")});
-      if(!committed&&priced.discountOverrideUsed&&!approved)throw new PosError(`${product.sku}: el descuento supera el máximo aprobado. Solicita autorización.`);
-      if(priced.discountOverrideUsed)discountOverrides.push({productId:product.id,configuredLimit:amount(priced.configuredDiscountLimit),discount:amount(priced.discount),authority:approved?"SUPERVISOR_APPROVAL":"USER_PERMISSION"});
+      const priced=committed?snapshotPrice(committed):priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:!!approved||actor.permissions.includes("sales.wholesale.override"),manualAllowed:actor.permissions.includes("sales.price.manual"),discountAllowed:true,discountOverride:true});
+      if(priced.discount>0)discountOverrides.push({productId:product.id,configuredLimit:amount(priced.configuredDiscountLimit),discount:amount(priced.discount),authority:approved?"SUPERVISOR_APPROVAL":"PRICE_FLOOR"});
       const label=`${product.sku} · ${product.name}`;
       const approvedCost=approved?.items.find(item=>item.productId===product.id)?.approvedCost;
       const minimum=committed

@@ -6,18 +6,21 @@ import {cashExpected} from "./cash-balance";
 import {confirmSaleTransaction} from "./operations";
 type Tx=Prisma.TransactionClient;
 type Input=ReturnType<typeof cancellationSchema.parse>;
-async function lockContext(tx:Tx,actor:Principal,data:Input){
+async function lockContext(tx:Tx,actor:Principal,data:Input,correction=false){
  if(!await tx.userRole.count({where:{userId:actor.id,user:{active:true},role:{key:{in:INVOICE_MANAGER_ROLES}}}}))throw new PosError("No tienes permiso. Solo administradores y supervisores pueden anular o corregir facturas.");
  assertAccess(actor,"sales.cancel",{moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"sales"}}))?.enabled??false});
  await tx.$queryRaw`SELECT id FROM "CashSession" WHERE id=${data.sessionId} FOR UPDATE`;
  const session=await tx.cashSession.findUnique({where:{id:data.sessionId},include:{register:true}});
- if(!session||session.openedById!==actor.id)throw new PosError("Abre tu propia caja para registrar la devolución. Un cierre anterior no se modifica.");
+ if(!session||(!correction&&session.openedById!==actor.id))throw new PosError(correction?"Selecciona una caja activa para la corrección.":"Abre tu propia caja para registrar la devolución. Un cierre anterior no se modifica.");
  assertAccess(actor,"sales.cancel",{locationId:session.register.locationId});
  await tx.$queryRaw`SELECT id FROM "PosSale" WHERE id=${data.saleId} FOR UPDATE`;
  const sale=await tx.posSale.findUnique({where:{id:data.saleId},include:{items:true,payments:true,cancellation:{include:{refunds:true}},session:{include:{register:true}}}});
  if(!sale)throw new PosError("Factura no encontrada.");
  assertAccess(actor,"sales.cancel",{locationId:sale.session.register.locationId});
  if(sale.session.register.branchId!==session.register.branchId)throw new PosError("La devolución debe registrarse en una caja de la misma sucursal de la factura.");
+ if(correction&&session.openedById!==actor.id&&sale.session.register.locationId!==session.register.locationId){
+  throw new PosError("Para corregir en la caja de otro usuario, elige una del mismo almacén de la factura.");
+ }
  if(sale.cancellation){const c=sale.cancellation;if(c.key===data.key&&c.createdById===actor.id&&c.reason===data.reason&&c.sessionId===data.sessionId&&c.restock===data.restock&&c.refunds.length===data.refunds.length&&c.refunds.every(r=>data.refunds.some(v=>v.paymentId===r.paymentId&&v.reference===r.reference)))return {sale,session,previous:c};throw new PosError("Esta factura ya está anulada o corregida. Consulta su comprobante.");}
  if(session.closedAt||!session.register.active||!await tx.location.findFirst({where:{id:session.register.locationId,active:true}}))throw new PosError("Abre una caja activa para registrar la devolución.");
  if(data.refunds.length!==sale.payments.length||new Set(data.refunds.map(r=>r.paymentId)).size!==data.refunds.length||sale.payments.some(p=>!data.refunds.some(r=>r.paymentId===p.id)))throw new PosError("La devolución debe incluir todos los pagos originales.");
@@ -46,7 +49,7 @@ async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awai
 async function ensureCash(tx:Tx,sessionId:string){if(await cashExpected(tx,sessionId)<0)throw new PosError("No hay efectivo suficiente en esta caja para la devolución. Revisa el dinero disponible o utiliza una caja propia con fondo suficiente.");}
 export async function cancelSale(db:PrismaClient,actor:Principal,input:unknown){const data=cancellationSchema.parse(input);return db.$transaction(async tx=>{const context=await lockContext(tx,actor,data);if(context.previous){if(context.previous.kind!=="VOID")throw new PosError("La factura fue corregida.");return context.previous;}const result=await cancelInTransaction(tx,actor,data,context,"VOID");await ensureCash(tx,data.sessionId);return result;},{timeout:30000});}
 export async function correctSale(db:PrismaClient,actor:Principal,original:unknown,replacement:unknown){const data=cancellationSchema.parse(original),saleData=saleSchema.parse(replacement);if(saleData.correctionOfId&&saleData.correctionOfId!==data.saleId)throw new PosError("La referencia de corrección no coincide.");saleData.correctionOfId=data.saleId;if(!data.restock||saleData.sessionId!==data.sessionId)throw new PosError("La corrección debe revertir el movimiento original y utilizar la misma caja para la nueva factura.");return db.$transaction(async tx=>{
- const context=await lockContext(tx,actor,data);if(context.previous){const previous=await tx.posSale.findUnique({where:{correctionOfId:data.saleId}});if(context.previous.kind==="CORRECTION"&&previous?.key===saleData.key&&previous.createdById===actor.id)return previous;throw new PosError("La factura ya fue anulada o corregida.");}
+ const context=await lockContext(tx,actor,data,true);if(context.previous){const previous=await tx.posSale.findUnique({where:{correctionOfId:data.saleId}});if(context.previous.kind==="CORRECTION"&&previous?.key===saleData.key&&previous.createdById===actor.id)return previous;throw new PosError("La factura ya fue anulada o corregida.");}
  // Same order as ordinary sales: company, products, then stock, all sorted.
  await tx.$queryRaw`SELECT id FROM "Company" WHERE id='main' FOR SHARE`;
  const productIds=[...new Set([...context.sale.items,...saleData.items].map(i=>i.productId))].sort();
