@@ -6,9 +6,10 @@ import { requirePermission } from "@/modules/identity/access";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+const receiptPhone=z.string().trim().max(32).refine(value=>!value||/^[+0-9(). xX-]+$/.test(value)&&value.replace(/\D/g,"").length>=7).optional();
 export async function companyAction(form:FormData){
  let error=false;
- try{const actor=await requirePermission("settings.manage"); const data=z.object({name:z.string().trim().min(2).max(150),rnc:z.string().trim().max(11).regex(/^(?:\d{9}|\d{11})?$/),address:z.string().trim().max(300),minimumMarkupPercent:markupSchema.optional()}).parse(Object.fromEntries(form));await db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "Company" WHERE id='main' FOR UPDATE`;const previous=await tx.company.findUniqueOrThrow({where:{id:"main"}});await tx.company.update({where:{id:"main"},data:{...data,rnc:data.rnc||null}});await tx.auditEvent.create({data:{actorId:actor.id,action:"company.update",entity:"Company",entityId:"main",metadata:{previousMinimumMarkupPercent:previous.minimumMarkupPercent.toFixed(2),minimumMarkupPercent:data.minimumMarkupPercent??previous.minimumMarkupPercent.toFixed(2)}}});});}catch{error=true;}
+ try{const actor=await requirePermission("settings.manage"); const data=z.object({name:z.string().trim().min(2).max(150),rnc:z.string().trim().max(11).regex(/^(?:\d{9}|\d{11})?$/),address:z.string().trim().max(300),phone:receiptPhone,alternatePhone:receiptPhone,minimumMarkupPercent:markupSchema.optional()}).parse(Object.fromEntries(form));await db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "Company" WHERE id='main' FOR UPDATE`;const previous=await tx.company.findUniqueOrThrow({where:{id:"main"}});await tx.company.update({where:{id:"main"},data:{...data,rnc:data.rnc||null}});await tx.auditEvent.create({data:{actorId:actor.id,action:"company.update",entity:"Company",entityId:"main",metadata:{previousMinimumMarkupPercent:previous.minimumMarkupPercent.toFixed(2),minimumMarkupPercent:data.minimumMarkupPercent??previous.minimumMarkupPercent.toFixed(2)}}});});}catch{error=true;}
  revalidatePath("/admin/negocio");redirect(`/admin/negocio?${error?"error=1":"saved=1"}`);
 }
 export async function branchAction(form:FormData){
