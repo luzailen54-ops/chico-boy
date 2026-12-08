@@ -8,7 +8,7 @@ export function ReceiptEditForm({ sale, error, saved }: {
   const field = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-3";
   return <details id="editar-factura" className="no-print mb-6 rounded-xl border border-slate-200 bg-white p-5" open={error || saved ? true : undefined}>
     <summary className="cursor-pointer font-semibold text-teal-800">Editar datos de la factura</summary>
-    <p className="mt-3 text-sm text-slate-600">Puedes corregir los datos impresos con la caja cerrada. Para cambiar productos, cantidades, precios o pagos, usa Corregir venta.</p>
+    <p className="mt-3 text-sm text-slate-600">Puedes corregir los datos impresos con la caja cerrada. Para cambiar productos, cantidades, precios o pagos, usa Corregir venta y selecciona una caja activa.</p>
     {error && <p role="alert" className="mt-3 text-red-700">{error}</p>}
     {saved && <p role="status" className="mt-3 text-emerald-700">Datos de la factura guardados.</p>}
     <form action={editReceiptAction} className="mt-4 grid gap-4 sm:grid-cols-2">

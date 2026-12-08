@@ -79,14 +79,13 @@ export function ItemForm({products:initialProducts,action,receipt=false,sessionI
  const selected=filtered;
  const basePrice=(r:Row)=>{const p=products.find(p=>p.id===r.productId);return receipt?r.cost:r.priceMode==="MANUAL"?r.manualPrice||"0":r.manualPrice!==""?r.manualPrice:r.priceMode==="WHOLESALE"?p?.wholesalePrice??"0":r.priceMode==="RETAIL2"?p?.retailPrice2??"0":p?.price??"0";};
  const baseAmount=(r:Row)=>Math.round(Number(basePrice(r))*100)*r.quantity;
- const configuredLimit=(r:Row)=>{const p=products.find(p=>p.id===r.productId),pct=Math.round(Number((r.priceMode==="WHOLESALE"?p?.maxWholesaleDiscount:p?.maxRetailDiscount)??0)*100),amt=Math.round(Number((r.priceMode==="WHOLESALE"?p?.maxWholesaleDiscountAmount:p?.maxRetailDiscountAmount)??0)*100),limits=[...(pct>0?[Math.floor(baseAmount(r)*pct/10000)]:[]),...(amt>0?[amt*r.quantity]:[])];return limits.length?Math.min(baseAmount(r),...limits):0;};
  const lineDiscount=(r:Row)=>receipt?0:r.finalUnitPrice!==undefined?(Math.round(Number(basePrice(r))*100)-Math.round(Number(r.finalUnitPrice)*100))*r.quantity:r.discountType==="AMOUNT"?Math.round(Number(r.discountAmount||0)*100)*r.quantity:Math.floor(baseAmount(r)*Math.round(Number(r.discountPercent||0)*100)/10000);
  const lineAmount=(r:Row)=>baseAmount(r)-lineDiscount(r);
  const subtotal=rows.reduce((sum,r)=>sum+baseAmount(r),0),discountCents=rows.reduce((sum,r)=>sum+lineDiscount(r),0),total=Math.max(0,subtotal-discountCents),cashCents=Math.round(Number(tendered||0)*100),change=Math.max(0,cashCents-total);
  const paymentRows=payment==="MIXED"?mixedPayments:payment==="TRANSFER"?[{method:"TRANSFER" as const,amount:(total/100).toFixed(2),bankId:transferBank,reference:transferReference}]:undefined;
  const mixedNonCash=mixedPayments.filter(p=>p.method!=="CASH").reduce((n,p)=>n+Math.round(Number(p.amount||0)*100),0),mixedCash=mixedPayments.filter(p=>p.method==="CASH").reduce((n,p)=>n+Math.round(Number(p.amount||0)*100),0),mixedChange=Math.max(0,mixedCash+mixedNonCash-total),mixedInvalid=payment==="MIXED"&&(mixedPayments.some(p=>!p.amount||Number(p.amount)<=0||p.method==="TRANSFER"&&!p.bankId)||mixedPayments.filter(p=>p.method==="CASH").length>1||mixedNonCash>total||mixedCash+mixedNonCash<total||mixedCash===0&&mixedCash+mixedNonCash!==total);
  const belowMinimum=(r:Row)=>{const p=products.find(p=>p.id===r.productId);return !receipt&&p?.minimumPrice!=null&&lineAmount(r)<Math.round(Number(p.minimumPrice)*100)*r.quantity;};
- const needsLineApproval=(r:Row)=>belowMinimum(r)||lineDiscount(r)>configuredLimit(r)||(lineDiscount(r)>0&&!permissions.includes("sales.discount.manual"))||(r.priceMode==="WHOLESALE"&&!selectedCustomer?.wholesale&&!permissions.includes("sales.wholesale.override"));
+ const needsLineApproval=(r:Row)=>belowMinimum(r)||(r.priceMode==="WHOLESALE"&&!selectedCustomer?.wholesale&&!permissions.includes("sales.wholesale.override"));
  const flagged=receipt?[]:rows.filter(needsLineApproval);
  const needsApproval=flagged.length>0;
  const invalidPrices=rows.some(r=>!Number.isInteger(r.quantity)||r.quantity<1||r.quantity>1_000_000||!Number.isFinite(lineAmount(r))||

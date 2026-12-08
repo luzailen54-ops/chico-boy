@@ -28,7 +28,7 @@ export function ReceiptHeading({ company, title, layout }: {
 }) {
   const alignment = layout?.receiptAlignment ?? "left";
   const font = layout?.receiptFont ?? "system";
-  return <header style={{
+  return <header className="receipt-heading" style={{
     textAlign: Object.hasOwn(receiptAlignments, alignment) ? alignment as keyof typeof receiptAlignments : "left",
     fontFamily: Object.hasOwn(receiptFonts, font) ? receiptFonts[font as keyof typeof receiptFonts].family : "inherit",
   }}>

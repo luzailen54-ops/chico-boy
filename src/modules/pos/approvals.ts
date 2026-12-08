@@ -36,9 +36,10 @@ function approverWhere(locationId:string, requesterId:string):Prisma.UserWhereIn
 }
 
 export async function availableApprovers(db:PrismaClient,actor:Principal,sessionId:string) {
- const session=await db.cashSession.findFirst({where:{id:sessionId,openedById:actor.id,closedAt:null},include:{register:true}});
+ const session=await db.cashSession.findFirst({where:{id:sessionId,closedAt:null,register:{active:true}},include:{register:true}});
  if(!session)throw new PosError("La caja no está disponible.");
  assertAccess(actor,"sales.use",{locationId:session.register.locationId});
+ if(session.openedById!==actor.id)assertAccess(actor,"sales.cancel",{locationId:session.register.locationId});
  return db.user.findMany({where:approverWhere(session.register.locationId,actor.id),select:{id:true,name:true,email:true},orderBy:[{name:"asc"},{id:"asc"}]});
 }
 
@@ -55,20 +56,16 @@ async function inspectDraft(tx:Tx,data:SaleDraft,locationId:string,context:Await
    ?returnPlan({quantity:balance?.onHand??0,cost:balance?.averageCost?.toFixed(4)??null},{quantity:returned.quantity,unitCost:returned.unitCost.toFixed(4)},true).cost
    :balance?.averageCost?.toFixed(4);
   if(cost==null)throw new PosError(product.sku+": falta el costo del producto.");
-  const priced=priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:true,manualAllowed:true,discountAllowed:true,discountOverride:true});
+  const priced=priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:true,manualAllowed:requesterPermissions.includes("sales.price.manual"),discountAllowed:true,discountOverride:true});
   const minimum=minimumSalePrice(cost,context.company.minimumMarkupPercent,product.minMarkupPercent);
   const below=priced.total<minimum.cents*line.quantity;
   reviewedMinimum(priced.total,line.quantity,cost,context.company.minimumMarkupPercent,product.minMarkupPercent,product.sku,cost);
   const issues:string[]=[];
   if(line.priceMode==="WHOLESALE"&&!context.customer?.wholesale&&!requesterPermissions.includes("sales.wholesale.override"))issues.push("Excepción mayorista");
-  if(line.priceMode==="MANUAL"&&!requesterPermissions.includes("sales.price.manual"))issues.push("Precio manual");
-  if(priced.discountOverrideUsed)issues.push("Descuento por encima del tope");
-  else if(priced.discount>0&&!requesterPermissions.includes("sales.discount.manual"))issues.push("Precio inferior a la tarifa");
   if(below)issues.push("Por debajo del mínimo");
-  const allowedDiscount=requesterPermissions.includes("sales.discount.manual")?priced.configuredDiscountLimit:0;
   items.push({...line,name:product.name,sku:product.sku,unitPrice:priced.unitPrice,lineTotal:amount(priced.total),
    requestedUnitPrice:(priced.total/line.quantity/100).toFixed(2),
-   authorizedUnitPrice:(Math.ceil((priced.subtotal-allowedDiscount)/line.quantity)/100).toFixed(2),
+   authorizedUnitPrice:minimum.price,
    minimumPrice:minimum.price,approvedCost:below?cost:undefined,issues,
    configuredDiscountLimit:amount(priced.configuredDiscountLimit),discountRequestedOverride:priced.discountOverrideUsed});
  }
@@ -84,9 +81,13 @@ export async function requestPriceApproval(db:PrismaClient,actor:Principal,input
  if(reason.trim().length<5||reason.length>300)throw new PosError("Explica el motivo de la autorización (5 a 300 caracteres).");
  return db.$transaction(async tx=>{
   const session=await tx.cashSession.findUnique({where:{id:data.sessionId},include:{register:true}});
-  if(!session||session.closedAt||session.openedById!==actor.id||!session.register.active)throw new PosError("La caja no está disponible.");
+  if(!session||session.closedAt||!session.register.active)throw new PosError("La caja no está disponible.");
   const locationId=session.register.locationId;
   assertAccess(actor,"sales.use",{locationId,moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"sales"}}))?.enabled??false});
+  if(session.openedById!==actor.id){
+   if(!data.correctionOfId)throw new PosError("La caja pertenece a otro usuario.");
+   assertAccess(actor,"sales.cancel",{locationId});
+  }
   if(assignedToId&&!await tx.user.findFirst({where:{AND:[{id:assignedToId},approverWhere(locationId,actor.id)]},select:{id:true}}))throw new PosError("Elige un supervisor o administrador habilitado en esta ubicación.");
   const lock="sale:"+data.key;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))::text`;
@@ -120,7 +121,7 @@ export async function decidePriceApproval(db:PrismaClient,actor:Principal,id:str
   if(approve){
    if(!payload.draft)throw new PosError("Solicita de nuevo este ticket para verificar los precios vigentes.");
    const draft=saleSchema.parse(payload.draft);
-   const session=await tx.cashSession.findFirst({where:{id:draft.sessionId,openedById:request.requestedById,closedAt:null,register:{active:true,locationId:request.locationId}}});
+   const session=await tx.cashSession.findFirst({where:{id:draft.sessionId,...(draft.correctionOfId?{}:{openedById:request.requestedById}),closedAt:null,register:{active:true,locationId:request.locationId}}});
    if(!session)throw new PosError("La caja de este ticket ya no está disponible.");
    const original=await pricingContext(tx,draft);
    if(original.fingerprint!==fingerprint)throw new PosError("Cambió el precio o la configuración del ticket. Pide una nueva solicitud.");
