@@ -4,6 +4,7 @@ import { ListNavigation, ListSearch } from "@/components/list-navigation";
 import type { ApprovalPayload } from "@/modules/pos/approvals";
 import { pageNumber, pageWindow } from "@/shared/pagination";
 import { decideApprovalAction } from "./actions";
+import { DrawerRequests } from "./drawer-requests";
 
 const labels:Record<string,string>={PENDING:"Pendiente",APPROVED:"Aprobada",REJECTED:"Rechazada",ADJUSTED:"Ajuste enviado",SUPERSEDED:"Sustituida"};
 
@@ -23,9 +24,11 @@ export default async function Approvals({searchParams}:{searchParams:Promise<{er
  const users=new Map((await db.user.findMany({where:{id:{in:userIds}},select:{id:true,name:true}})).map(user=>[user.id,user.name]));
  const now=new Date();
  return <>
-  <h1 className="text-3xl font-bold">Autorizaciones de precios</h1>
-  <p className="my-3 text-slate-600">Revisa el ticket y las líneas resaltadas. Puedes aprobar, rechazar o devolver un precio ajustado.</p>
+  <h1 className="text-3xl font-bold">Autorizaciones</h1>
   {q.error&&<p role="alert" className="my-4 text-red-700">{q.error}</p>}
+  <DrawerRequests actor={actor}/>
+  <h2 className="mt-6 text-xl font-bold">Solicitudes de precio</h2>
+  <p className="my-3 text-slate-600">Revisa el ticket y las líneas resaltadas. Puedes aprobar, rechazar o devolver un precio ajustado.</p>
   <ListSearch query={q.q} placeholder="Motivo o referencia de venta"/>
   <div className="my-6 space-y-5">{requests.map(request=>{
    const payload=request.payload as unknown as ApprovalPayload;

@@ -21,6 +21,17 @@ PARA EMPEZAR
    productos, conteo, negativos y arqueos. Puedes descargar CSV.
 8. Contabilidad interna: revisa los asientos automáticos iniciales.
 
+ABRIR EL CAJÓN USB SIN VENTA
+1. En la PC de caja con Windows, instala primero la 2Connect en Windows.
+2. Ejecuta INSTALAR-CAJON-USB.cmd con el mismo usuario de Windows que factura.
+   Selecciona la impresora USB y conserva el pin 2 si corresponde a tu cajón.
+   Elige la URL de la instalación que usarás desde esa PC.
+3. En Punto de venta, pulsa Abrir cajón sin venta. Elige un autorizador y
+   un motivo. Puede aprobar desde Autorizaciones o con su clave en la PC.
+4. Tras la aprobación, pulsa Preparar apertura USB y luego Abrir cajón USB.
+   Acepta abrir el conector si el navegador lo solicita. El sistema registra
+   el envío y el resultado que reporta Windows. Confirma físicamente la apertura.
+
 GUÍA COMPLETA: docs/pos.md
 
 LÍMITES DE ESTA ENTREGA

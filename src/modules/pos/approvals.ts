@@ -102,7 +102,7 @@ export async function requestPriceApproval(db:PrismaClient,actor:Principal,input
  });
 }
 
-async function authorizedActor(tx:Tx,id:string,request:{requestedById:string;assignedToId:string|null;locationId:string}) {
+export async function authorizedActor(tx:Tx,id:string,request:{requestedById:string;assignedToId:string|null;locationId:string}) {
  const user=await tx.user.findFirst({where:{AND:[{id},approverWhere(request.locationId,request.requestedById)]},
   include:{roles:{include:{role:{include:{permissions:true}}}},locations:true}});
  if(!user||(request.assignedToId&&request.assignedToId!==id))throw new PosError("No tienes permiso para atender esta solicitud en esta ubicación.");
@@ -155,7 +155,12 @@ export async function approveAtRegister(db:PrismaClient,requester:Principal,id:s
  const request=await db.priceApproval.findFirst({where:{id,requestedById:requester.id,status:"PENDING",expiresAt:{gt:new Date()}}});
  if(!request?.assignedToId)throw new PosError("Selecciona un autorizador y solicita la aprobación primero.");
  const approver=await authorizedActor(db,request.assignedToId,request);
- const key="price-approval-password:"+approver.id;
+ await verifyRegisterApproverPassword(db,approver.id,password);
+ await decidePriceApproval(db,approver,id,true,[],"device");
+}
+
+export async function verifyRegisterApproverPassword(db:PrismaClient,approverId:string,password:string){
+ const key="price-approval-password:"+approverId;
  const allowed=await db.$transaction(async tx=>{
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`;
   const now=Date.now(), rate=await tx.rateLimit.findUnique({where:{key}});
@@ -165,9 +170,8 @@ export async function approveAtRegister(db:PrismaClient,requester:Principal,id:s
   return true;
  });
  if(!allowed)throw new PosError("Demasiados intentos. Espera un minuto o solicita una respuesta a distancia.");
- const account=await db.account.findUnique({where:{providerId_accountId:{providerId:"credential",accountId:approver.id}},select:{password:true}});
+ const account=await db.account.findUnique({where:{providerId_accountId:{providerId:"credential",accountId:approverId}},select:{password:true}});
  if(!account?.password||!await verifyPassword({hash:account.password,password}))throw new PosError("La contraseña del autorizador no coincide.");
- await decidePriceApproval(db,approver,id,true,[],"device");
 }
 
 export async function validateApproval(tx:Tx,actor:Principal,id:string|undefined,fingerprint:string,locationId:string){

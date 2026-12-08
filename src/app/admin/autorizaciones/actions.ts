@@ -38,7 +38,9 @@ export async function pendingApprovalsAction(){
   const actor=await requirePermission("sales.approve","sales");
   const manager=await db.userRole.count({where:{userId:actor.id,role:{key:{in:INVOICE_MANAGER_ROLES}}}});
   if(!manager)return 0;
-  return db.priceApproval.count({where:{assignedToId:actor.id,status:"PENDING",expiresAt:{gt:new Date()},...(actor.permissions.includes("inventory.all")?{}:{locationId:{in:actor.locationIds}})}});
+  const where={assignedToId:actor.id,status:"PENDING",expiresAt:{gt:new Date()},...(actor.permissions.includes("inventory.all")?{}:{locationId:{in:actor.locationIds}})};
+  const [prices,drawers]=await Promise.all([db.priceApproval.count({where}),db.drawerOpeningRequest.count({where})]);
+  return prices+drawers;
  }catch{return 0;}
 }
 export async function decideApprovalAction(form:FormData){
