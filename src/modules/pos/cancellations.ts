@@ -1,6 +1,6 @@
 import type {Prisma,PrismaClient} from "@/generated/client-commercial/client";
 import {assertAccess,INVOICE_MANAGER_ROLES,type Principal} from "@/modules/identity/policy";
-import {amount,units,PosError,saleSchema} from "./domain";
+import {amount,units,PosError,saleSchema,saleRevenue} from "./domain";
 import {cancellationSchema,returnPlan} from "./cancellation-plan";
 import {cashExpected} from "./cash-balance";
 import {confirmSaleTransaction} from "./operations";
@@ -40,8 +40,14 @@ async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awai
   items.push({productId:item.productId,sku:item.sku,name:item.name,quantity:item.quantity,unitCost:item.unitCost,originalCost:item.costTotal,inventoryDelta:amount(plan.delta),previousQuantity:balance.onHand,finalQuantity:plan.quantity,previousCost:balance.averageCost,finalCost:plan.cost});
  }
  const cancellation=await tx.saleCancellation.create({data:{key:data.key,saleId:sale.id,sessionId:data.sessionId,createdById:actor.id,kind,paymentMethod:sale.paymentMethod,reason:data.reason,restock:data.restock,total:sale.total,costTotal:sale.costTotal,inventoryDelta:amount(delta),items:{create:items},refunds:{create:sale.payments.map(p=>({paymentId:p.id,method:p.method,bankId:p.bankId,bankName:p.bankName,amount:p.amount,reference:data.refunds.find(r=>r.paymentId===p.id)!.reference}))}}});
- if(data.restock){const original=await tx.inventoryDocument.findUniqueOrThrow({where:{idempotencyKey:"sale:"+sale.id}});await tx.inventoryDocument.create({data:{idempotencyKey:"cancel:"+cancellation.id,type:"REVERSAL",status:"POSTED",reason:`Anulación #${cancellation.number} de factura #${sale.number}`,reference:sale.id,reversalOfId:original.id,createdById:actor.id,postedAt:new Date(),movements:{create:sale.items.map(i=>({productId:i.productId,locationId:sale.session.register.locationId,quantity:i.quantity}))}}});}
- const cost=units(sale.costTotal),difference=cost-delta,lines=[{account:"4101",debit:sale.total.toFixed(2),credit:"0.00"},...sale.payments.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:"0.00",credit:p.amount.toFixed(2)})),{account:"5101",debit:"0.00",credit:sale.costTotal.toFixed(2)},...(data.restock?[{account:"1201",debit:amount(Math.max(0,delta)),credit:amount(Math.max(0,-delta))},{account:"5102",debit:amount(Math.max(0,difference)),credit:amount(Math.max(0,-difference))}]:[{account:"5103",debit:sale.costTotal.toFixed(2),credit:"0.00"}])];
+ if(data.restock&&sale.items.length){const original=await tx.inventoryDocument.findUniqueOrThrow({where:{idempotencyKey:"sale:"+sale.id}});await tx.inventoryDocument.create({data:{idempotencyKey:"cancel:"+cancellation.id,type:"REVERSAL",status:"POSTED",reason:`Anulación #${cancellation.number} de factura #${sale.number}`,reference:sale.id,reversalOfId:original.id,createdById:actor.id,postedAt:new Date(),movements:{create:sale.items.map(i=>({productId:i.productId,locationId:sale.session.register.locationId,quantity:i.quantity}))}}});}
+ const cost=units(sale.costTotal),difference=cost-delta,lines=[
+  ...saleRevenue(units(sale.total),sale).map(({account,cents})=>({account,debit:amount(cents),credit:"0.00"})),
+  ...sale.payments.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:"0.00",credit:p.amount.toFixed(2)})),
+  ...(sale.items.length?[{account:"5101",debit:"0.00",credit:sale.costTotal.toFixed(2)},...(data.restock?
+   [{account:"1201",debit:amount(Math.max(0,delta)),credit:amount(Math.max(0,-delta))},{account:"5102",debit:amount(Math.max(0,difference)),credit:amount(Math.max(0,-difference))}]
+   :[{account:"5103",debit:sale.costTotal.toFixed(2),credit:"0.00"}])]:[]),
+ ];
  await tx.journalEntry.create({data:{sourceKey:"cancel:"+cancellation.id,description:`${kind==="CORRECTION"?"Corrección":"Anulación"} de factura #${sale.number}: ${data.reason}`,createdById:actor.id,lines:{create:lines}}});
  await tx.auditEvent.create({data:{actorId:actor.id,action:"sale.cancel",entity:"SaleCancellation",entityId:cancellation.id,metadata:{saleId:sale.id,number:sale.number,kind,reason:data.reason,restock:data.restock,total:sale.total.toFixed(2),sessionId:data.sessionId}}});
  return cancellation;

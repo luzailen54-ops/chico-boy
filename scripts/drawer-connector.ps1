@@ -1,12 +1,14 @@
 param(
     [switch]$Install,
+    [switch]$Diagnose,
     [string]$Uri
 )
 
 $ErrorActionPreference = 'Stop'
 $settingsKey = 'HKCU:\Software\ChicoBoy\Drawer'
 $protocolKey = 'HKCU:\Software\Classes\chicoboy-drawer'
-if ($Install -and $PSBoundParameters.ContainsKey('Uri')) { exit 2 }
+if (($Install -or $Diagnose) -and $PSBoundParameters.ContainsKey('Uri')) { exit 2 }
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 function Get-AppOrigin([string]$Value) {
     $parsed = [uri]$Value
@@ -47,6 +49,37 @@ if ($Install) {
     $shell = Join-Path $PSHOME 'powershell.exe'
     Set-Item -Path "$protocolKey\shell\open\command" -Value ('"{0}" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{1}" -Uri "%1"' -f $shell, $entry)
     Write-Host "Conector configurado para $printer. La instalacion no envia ninguna orden a la impresora."
+    return
+}
+
+if ($Diagnose) {
+    if (-not (Test-Path "$protocolKey\shell\open\command") -or -not (Test-Path $settingsKey)) {
+        Write-Host 'El conector no esta instalado para este usuario de Windows. Ejecuta INSTALAR-CAJON-USB.cmd.'
+        exit 1
+    }
+    $registered = (Get-Item "$protocolKey\shell\open\command").GetValue('')
+    $entry = Join-Path $env:LOCALAPPDATA 'ChicoBoy\Drawer\drawer-connector.ps1'
+    if (-not (Test-Path -LiteralPath $entry) -or -not $registered -or -not $registered.Contains($entry)) {
+        Write-Host 'Falta el archivo registrado del conector. Vuelve a ejecutar INSTALAR-CAJON-USB.cmd.'
+        exit 1
+    }
+    $settings = Get-ItemProperty -Path $settingsKey
+    $origin = Get-AppOrigin $settings.Origin
+    Write-Host "Instalacion configurada: $origin"
+    Write-Host "Impresora: $($settings.Printer)"
+    Add-Type -AssemblyName System.Drawing
+    if ($settings.Printer -notin @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters)) {
+        Write-Host 'La cola de impresion ya no existe en Windows. Instala la impresora o vuelve a configurar el conector.'
+        exit 1
+    }
+    try {
+        $health = Invoke-RestMethod -Uri "$origin/api/health" -MaximumRedirection 0 -TimeoutSec 10
+        if ($health.status -ne 'ok') { throw 'Estado de la aplicacion no valido.' }
+    } catch {
+        Write-Host 'El conector no puede llegar a la URL configurada. Verifica la URL y la conexion.'
+        exit 1
+    }
+    Write-Host 'El conector, la cola de impresion y la conexion estan disponibles. Esta comprobacion no abre el cajon.'
     return
 }
 

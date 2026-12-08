@@ -43,6 +43,16 @@ export async function pendingApprovalsAction(){
   return prices+drawers;
  }catch{return 0;}
 }
+
+export async function discardTicketApprovalAction(key:string){
+ const actor=await requirePermission("sales.use","sales"),saleKey=z.uuid().parse(key);
+ await db.$transaction(async tx=>{
+  const lock="sale:"+saleKey;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))::text`;
+  await tx.priceApproval.updateMany({where:{saleKey,requestedById:actor.id,usedAt:null,status:{in:["PENDING","APPROVED","ADJUSTED"]}},data:{status:"SUPERSEDED"}});
+ });
+ revalidatePath("/admin/autorizaciones");
+}
 export async function decideApprovalAction(form:FormData){
  let error="";
  try{

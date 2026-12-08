@@ -16,7 +16,7 @@ export async function pricingContext(tx:Tx,data:ReturnType<typeof saleSchema.par
  const customer=data.customerId?await tx.customer.findUnique({where:{id:data.customerId}}):null;
  if(data.customerId&&!customer?.active)throw new PosError("Cliente inactivo o no disponible.");
  const products=await tx.product.findMany({where:{id:{in:data.items.map(i=>i.productId)}},orderBy:{id:"asc"}});
- const fingerprint=createHash("sha256").update(JSON.stringify({correctionOfId:data.correctionOfId??null,minimumMarkupPercent:company.minimumMarkupPercent.toFixed(2),sessionId:data.sessionId,key:data.key,customerId:data.customerId??null,customerName:data.customerName,wholesale:customer?.wholesale??false,discount:data.discount,items:[...data.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>({productId:i.productId,quantity:i.quantity,priceMode:i.priceMode,discountPercent:i.discountPercent,discountType:i.discountType,discountAmount:i.discountAmount,manualPrice:i.manualPrice??null,finalUnitPrice:i.finalUnitPrice??null})),products:products.map(p=>({id:p.id,updatedAt:p.updatedAt.toISOString()}))})).digest("hex");
+ const fingerprint=createHash("sha256").update(JSON.stringify({correctionOfId:data.correctionOfId??null,minimumMarkupPercent:company.minimumMarkupPercent.toFixed(2),sessionId:data.sessionId,key:data.key,customerId:data.customerId??null,customerName:data.customerName,wholesale:customer?.wholesale??false,discount:data.discount,shippingAmount:data.shippingAmount,repairAmount:data.repairAmount,items:[...data.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>({productId:i.productId,quantity:i.quantity,priceMode:i.priceMode,discountPercent:i.discountPercent,discountType:i.discountType,discountAmount:i.discountAmount,manualPrice:i.manualPrice??null,finalUnitPrice:i.finalUnitPrice??null})),products:products.map(p=>({id:p.id,updatedAt:p.updatedAt.toISOString()}))})).digest("hex");
  return {customer,products,fingerprint,company};
 }
 type SaleDraft=ReturnType<typeof saleSchema.parse>;
@@ -26,7 +26,7 @@ type ApprovalLine=SaleDraft["items"][number]&{
  discountRequestedOverride:boolean; configuredDiscountLimit:string;
 };
 export type PriceChanges={productId:string;price:string}[];
-export type ApprovalPayload={customer:string; items:ApprovalLine[]; draft?:SaleDraft; adjustments?:PriceChanges};
+export type ApprovalPayload={customer:string; items:ApprovalLine[]; shippingAmount?:string; repairAmount?:string; draft?:SaleDraft; adjustments?:PriceChanges};
 
 function approverWhere(locationId:string, requesterId:string):Prisma.UserWhereInput {
  return {id:{not:requesterId},active:true,
@@ -69,7 +69,7 @@ async function inspectDraft(tx:Tx,data:SaleDraft,locationId:string,context:Await
    minimumPrice:minimum.price,approvedCost:below?cost:undefined,issues,
    configuredDiscountLimit:amount(priced.configuredDiscountLimit),discountRequestedOverride:priced.discountOverrideUsed});
  }
- return {customer:context.customer?.name||data.customerName||"Consumidor",items};
+ return {customer:context.customer?.name||data.customerName||"Consumidor",items,shippingAmount:data.shippingAmount,repairAmount:data.repairAmount};
 }
 
 function jsonPayload(value:ApprovalPayload):Prisma.InputJsonValue {
