@@ -1,6 +1,13 @@
 import {z} from "zod";
 import {amount,units,averageCost,extendedCost,PosError} from "./domain";
-export const cancellationSchema=z.object({key:z.uuid(),saleId:z.uuid(),sessionId:z.uuid(),reason:z.string().trim().min(5).max(300),restock:z.boolean(),confirmed:z.literal(true),refunds:z.array(z.object({paymentId:z.uuid(),reference:z.string().trim().max(100)})).min(1).max(10)});
+export const cancellationRequestSchema=z.object({
+  key:z.uuid(),saleId:z.uuid(),sessionId:z.uuid(),reason:z.string().trim().min(5).max(300),restock:z.boolean(),confirmed:z.literal(true),
+  refunds:z.array(z.object({paymentId:z.uuid(),reference:z.string().trim().max(100)})).max(10),
+  creditDisposition:z.enum(["REFUND","CUSTOMER_CREDIT"]).optional(),
+  creditTreasuryAccountId:z.uuid().optional(),
+  creditReference:z.string().trim().max(120).default(""),
+});
+export const cancellationSchema=cancellationRequestSchema.extend({refunds:cancellationRequestSchema.shape.refunds.min(1)});
 export function returnPlan(current:{quantity:number;cost:string|null},item:{quantity:number;unitCost:string},restock:boolean){
  if(!restock)return {quantity:current.quantity,cost:current.cost,delta:0};
  const quantity=current.quantity+item.quantity;if(quantity>1000000||current.quantity<0)throw new PosError("La devolución excede la existencia máxima. Revisa el inventario.");

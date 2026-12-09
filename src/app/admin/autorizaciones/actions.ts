@@ -9,9 +9,9 @@ import {z} from "zod";
 import {INVOICE_MANAGER_ROLES} from "@/modules/identity/policy";
 import {moneySchema} from "@/modules/pos/pricing";
 
-export async function approverListAction(sessionId:string){
+export async function approverListAction(sessionId:string,includeSelf=false){
  const actor=await requirePermission("sales.use","sales");
- return availableApprovers(db,actor,sessionId);
+ return availableApprovers(db,actor,sessionId,includeSelf===true);
 }
 export async function requestApprovalAction(input:unknown,reason:string,recipient:string){
  try{
@@ -39,7 +39,7 @@ export async function pendingApprovalsAction(){
   const manager=await db.userRole.count({where:{userId:actor.id,role:{key:{in:INVOICE_MANAGER_ROLES}}}});
   if(!manager)return 0;
   const where={assignedToId:actor.id,status:"PENDING",expiresAt:{gt:new Date()},...(actor.permissions.includes("inventory.all")?{}:{locationId:{in:actor.locationIds}})};
-  const [prices,drawers]=await Promise.all([db.priceApproval.count({where}),db.drawerOpeningRequest.count({where})]);
+  const [prices,drawers]=await Promise.all([db.priceApproval.count({where:{...where,requestedById:{not:actor.id}}}),db.drawerOpeningRequest.count({where})]);
   return prices+drawers;
  }catch{return 0;}
 }

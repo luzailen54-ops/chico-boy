@@ -22,7 +22,7 @@ export async function loadReport(query:ReportQuery){
  let note:string|undefined;
  let paymentSummary:PaymentSummary|undefined;
  const limit=5000;
- if(query.payment&&!["CASH","CARD","TRANSFER","MIXED"].includes(query.payment)) throw new PosError("Forma de pago no válida.");
+ if(query.payment&&!["CASH","CARD","TRANSFER","MIXED","CREDIT"].includes(query.payment)) throw new PosError("Forma de pago no válida.");
  if(type==="soldProducts"||type==="movement"){
   const slow=Number(query.slowUnits??5);if(query.movement&&!['ALL','HIGH','LOW','NONE','ZERO'].includes(query.movement))throw new PosError("Filtro de movimiento inválido.");
   const stockLocations=query.register?registers.filter(r=>r.id===query.register&&allowedLocations.includes(r.locationId)).map(r=>r.locationId):allowedLocations;

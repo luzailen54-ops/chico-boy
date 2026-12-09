@@ -47,7 +47,23 @@ export function saleRevenue(total:number, services:{shippingAmount?:unknown;repa
   return [{account:"4101",cents:merchandise},...serviceLines].filter(line=>line.cents>0);
 }
 export const saleSchema = z.object({ correctionOfId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),key: z.uuid(), sessionId: z.uuid(), customerName: z.string().trim().max(150), customerId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),approvalId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()), discount: z.string(), payments:z.array(z.object({method:z.enum(["CASH","CARD","TRANSFER"]),amount:z.string(),bankId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),reference:z.string().max(100).optional()})).min(1).max(10).optional(),paymentMethod: z.enum(["CASH", "CARD", "TRANSFER","MIXED"]), tendered: z.string(), items: distinctItemsSchema, shippingAmount:serviceAmountSchema, repairAmount:serviceAmountSchema }).refine(sale=>sale.items.length>0||Number(sale.shippingAmount)>0||Number(sale.repairAmount)>0,"Agrega al menos un producto o un servicio con importe.");
-export const receiptSchema = z.object({ key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150), reference: z.string().trim().min(1).max(150), items: itemsSchema });
+const supplierMethod = z.enum(["CASH", "CARD", "TRANSFER"]);
+const supplierReference = z.string().trim().max(150).default("");
+export const receiptSchema = z.object({
+  key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150),
+  reference: z.string().trim().min(1).max(150), items: itemsSchema,
+  paymentTerms: z.enum(["CREDIT", "IMMEDIATE"]).default("CREDIT"),
+  dueDate: z.preprocess(value => value === "" ? undefined : value, z.iso.date().optional()),
+  supplierMethod: supplierMethod.optional(),
+  supplierReference,
+  treasuryAccountId: z.preprocess(value => value === "" ? undefined : value, z.uuid().optional()),
+});
+export const supplierPaymentSchema = z.object({
+  key: z.uuid(), receiptId: z.uuid(), method: supplierMethod,
+  amount: z.string(), reference: supplierReference,
+  treasuryAccountId: z.preprocess(value => value === "" ? undefined : value, z.uuid().optional()),
+  cashExceptionReason: z.string().trim().max(150).default(""),
+});
 export function dateRange(from?: string, to?: string) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const start = from || `${today.slice(0, 7)}-01`, end = to || today;
@@ -57,5 +73,5 @@ export function dateRange(from?: string, to?: string) {
   if (start > end) throw new PosError("La fecha inicial debe ser anterior a la final.");
   return { from: start, to: end, gte: new Date(`${start}T00:00:00-04:00`), lt: new Date(new Date(`${end}T00:00:00-04:00`).getTime() + 86_400_000) };
 }
-export const ACCOUNTS: Record<string, string> = { "1101": "Cobros en efectivo", "1102": "Cobros por tarjeta / transferencia", "1201": "Inventario", "2101": "Mercancía recibida pendiente de pago", "2301":"Anticipos de clientes por apartados", "3101": "Saldo inicial de inventario", "3102": "Ajustes de inventario por importación", "4101": "Ventas netas de mercancía", "4102":"Ingresos por mensajería", "4103":"Ingresos por reparaciones", "5101": "Costo de ventas", "5102": "Redondeo de valoración", "5103": "Bajas y mercancía no recuperada al costo" };
+export const ACCOUNTS: Record<string, string> = { "1101": "Cobros en efectivo", "1102": "Cobros por tarjeta / transferencia", "1201": "Inventario", "1130":"Cuentas por cobrar a clientes", "2101": "Mercancía recibida pendiente de pago", "2301":"Anticipos de clientes por apartados", "2130":"Saldos a favor de clientes", "3101": "Saldo inicial de inventario", "3102": "Ajustes de inventario por importación", "3103":"Saldos iniciales de tesorería", "5190":"Diferencias de arqueo", "4101": "Ventas netas de mercancía", "4102":"Ingresos por mensajería", "4103":"Ingresos por reparaciones", "5101": "Costo de ventas", "5102": "Redondeo de valoración", "5103": "Bajas y mercancía no recuperada al costo" };
 export const money = (value: unknown) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP" }).format(Number(value));
