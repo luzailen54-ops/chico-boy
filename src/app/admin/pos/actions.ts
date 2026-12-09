@@ -24,7 +24,7 @@ export async function openAction(form:FormData) {
       const opened = await confirmCashOpening(db, actor, revision, String(form.get("countedAmount")));
       if (!opened) error = "Se registró la diferencia. Contacta a un encargado para revisar el fondo.";
     } else {
-      await openCash(db, actor, String(form.get("registerId")), String(form.get("openingAmount")));
+      await openCash(db, actor, String(form.get("registerId")), String(form.get("openingAmount")??""),String(form.get("treasuryAccountId")??"")||undefined);
     }
   } catch(e){error=message(e);}
   const correct=z.uuid().safeParse(form.get("correct"));refresh();redirect(`/admin/pos?${error?`error=${encodeURIComponent(error)}`:"saved=1"}${correct.success?`&correct=${correct.data}`:""}`);
@@ -37,7 +37,7 @@ export async function prepareOpeningAction(form: FormData) {
     if (form.get("operation") === "cancel") {
       await cancelCashOpening(db, actor, cashierId, String(form.get("revision")));
     } else {
-      await prepareCashOpening(db, actor, cashierId, String(form.get("registerId")), String(form.get("openingAmount")));
+      await prepareCashOpening(db, actor, cashierId, String(form.get("registerId")), String(form.get("openingAmount")??""),String(form.get("treasuryAccountId")??"")||undefined);
     }
   } catch (e) {
     error = message(e);
@@ -47,7 +47,11 @@ export async function prepareOpeningAction(form: FormData) {
 }
 export async function closeAction(form:FormData) {
   let error="";
-  try{const actor=await requirePermission("sales.use","sales"); await closeCash(db,actor,String(form.get("sessionId")),String(form.get("countedAmount")));}catch(e){error=message(e);}
+  try{const actor=await requirePermission("sales.use","sales"); await closeCash(db,actor,String(form.get("sessionId")),String(form.get("countedAmount")),{
+    retained:String(form.get("retained")??""),destination:String(form.get("destination")??""),
+    reference:String(form.get("reference")??"").trim().slice(0,120),note:String(form.get("note")??"").trim().slice(0,300),
+    bankId:String(form.get("bankId")??""),responsible:String(form.get("responsible")??"").trim().slice(0,120),
+  });}catch(e){error=message(e);}
   refresh();redirect(`/admin/pos?${error?`error=${encodeURIComponent(error)}`:"closed=1"}`);
 }
 export async function saleAction(form:FormData) {

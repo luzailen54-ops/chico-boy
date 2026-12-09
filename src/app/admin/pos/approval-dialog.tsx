@@ -3,13 +3,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { approverListAction } from "../autorizaciones/actions";
 
-type Approver = { id:string; name:string; email:string };
-export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose, onRequest, title="Este precio necesita autorización", description="Elige quién revisará el ticket." }: {
+type Approver = { id:string; name:string; email:string; isSelf:boolean };
+export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose, onRequest, allowSelf=false, title="Este precio necesita autorización", description="Elige quién revisará el ticket." }: {
   open:boolean;
   sessionId:string;
   lines:{id:string;name:string;requested:string;minimum?:string|null}[];
   busy:boolean;
   message:string;
+  allowSelf?:boolean;
   title?:string;
   description?:string;
   onClose:()=>void;
@@ -24,21 +25,23 @@ export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose,
     if(!dialog.current?.open)dialog.current?.showModal();
     let active=true;
     setListStatus("Cargando autorizadores…");
-    void approverListAction(sessionId).then(result=>{
+    void approverListAction(sessionId,allowSelf).then(result=>{
       if(!active)return;
       setUsers(result);
-      setRecipient(previous=>result.some(user=>user.id===previous)?previous:"");
+      setRecipient(previous=>result.some(user=>user.id===previous)?previous:result.find(user=>user.isSelf)?.id??"");
       setListStatus(result.length?"":"No hay autorizadores disponibles para esta caja.");
     }).catch(()=>{if(active){setUsers([]);setRecipient("");setListStatus("No se pudo consultar a los autorizadores.");}});
     return ()=>{active=false;};
-  },[open,sessionId]);
+  },[open,sessionId,allowSelf]);
+  const self=users.some(user=>user.id===recipient&&user.isSelf);
+  const atDevice=local||self;
   const filtered=users.filter(user=>user.id===recipient||`${user.name} ${user.email}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ready=!!recipient&&reason.trim().length>=5&&!busy&&!listStatus;
   function submit() {
-    const value=local?password.current?.value:"";
-    if(local&&!value){password.current?.focus();return;}
+    const value=atDevice?password.current?.value:"";
+    if(atDevice&&!value){password.current?.focus();return;}
     if(password.current)password.current.value="";
-    void onRequest(recipient,reason,local?value:undefined);
+    void onRequest(recipient,reason,atDevice?value:undefined);
   }
   return <dialog ref={dialog} onCancel={event=>{event.preventDefault();if(!busy)onClose();}}
     onKeyDown={event=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement)event.preventDefault();}}
@@ -55,17 +58,17 @@ export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose,
       <label className="block text-sm">Buscar por nombre o correo<input type="search" autoComplete="off" className="mt-1 block w-full rounded-lg border p-2" value={search} onChange={event=>setSearch(event.target.value)} /></label>
       <label className="block text-sm">Supervisor o administrador<select className="mt-1 block w-full rounded-lg border p-2" value={recipient} onChange={event=>setRecipient(event.target.value)}>
         <option value="">Selecciona a una persona</option>
-        {filtered.map(user=><option key={user.id} value={user.id}>{user.name} ({user.email})</option>)}
+        {filtered.map(user=><option key={user.id} value={user.id}>{user.name} ({user.isSelf?"tú":user.email})</option>)}
       </select></label>
       {listStatus&&<p role="status" className="text-sm text-slate-600">{listStatus}</p>}
       <label className="block text-sm">Motivo<textarea maxLength={300} rows={2} className="mt-1 block w-full rounded-lg border p-2" value={reason} onChange={event=>setReason(event.target.value)} /></label>
-      <div className="flex flex-wrap gap-2">
+      {!self&&<div className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={!local} className={`rounded-lg border px-3 py-2 text-sm ${!local?"border-teal-700 bg-teal-50 text-teal-800":""}`} onClick={()=>setLocal(false)}>A distancia</button>
         <button type="button" aria-pressed={local} className={`rounded-lg border px-3 py-2 text-sm ${local?"border-teal-700 bg-teal-50 text-teal-800":""}`} onClick={()=>setLocal(true)}>En este dispositivo</button>
-      </div>
-      {local&&<label className="block text-sm">Contraseña del autorizador<input ref={password} type="password" autoComplete="off" maxLength={128} className="mt-1 block w-full rounded-lg border p-2" /></label>}
+      </div>}
+      {atDevice&&<label className="block text-sm">{self?"Tu contraseña":"Contraseña del autorizador"}<input ref={password} type="password" autoComplete="off" maxLength={128} className="mt-1 block w-full rounded-lg border p-2" /></label>}
       {message&&<p role="status" className="text-sm text-slate-700">{message}</p>}
-      <button type="button" onClick={submit} disabled={!ready} className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-40">{busy?"Procesando…":local?"Autorizar en caja":"Enviar solicitud"}</button>
+      <button type="button" onClick={submit} disabled={!ready} className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-40">{busy?"Procesando…":self?"Confirmar y autorizar":atDevice?"Autorizar en caja":"Enviar solicitud"}</button>
     </div>
   </dialog>;
 }

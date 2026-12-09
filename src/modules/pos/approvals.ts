@@ -28,19 +28,20 @@ type ApprovalLine=SaleDraft["items"][number]&{
 export type PriceChanges={productId:string;price:string}[];
 export type ApprovalPayload={customer:string; items:ApprovalLine[]; shippingAmount?:string; repairAmount?:string; draft?:SaleDraft; adjustments?:PriceChanges};
 
-function approverWhere(locationId:string, requesterId:string):Prisma.UserWhereInput {
- return {id:{not:requesterId},active:true,
+function approverWhere(locationId:string, excludedId?:string):Prisma.UserWhereInput {
+ return {id:excludedId?{not:excludedId}:undefined,active:true,
   roles:{some:{role:{key:{in:INVOICE_MANAGER_ROLES},permissions:{some:{permissionKey:"sales.approve"}}}}},
   OR:[{locations:{some:{locationId}}},{roles:{some:{role:{permissions:{some:{permissionKey:"inventory.all"}}}}}}],
  };
 }
 
-export async function availableApprovers(db:PrismaClient,actor:Principal,sessionId:string) {
+export async function availableApprovers(db:PrismaClient,actor:Principal,sessionId:string,includeSelf=false) {
  const session=await db.cashSession.findFirst({where:{id:sessionId,closedAt:null,register:{active:true}},include:{register:true}});
  if(!session)throw new PosError("La caja no está disponible.");
  assertAccess(actor,"sales.use",{locationId:session.register.locationId});
  if(session.openedById!==actor.id)assertAccess(actor,"sales.cancel",{locationId:session.register.locationId});
- return db.user.findMany({where:approverWhere(session.register.locationId,actor.id),select:{id:true,name:true,email:true},orderBy:[{name:"asc"},{id:"asc"}]});
+ const users=await db.user.findMany({where:approverWhere(session.register.locationId,includeSelf?undefined:actor.id),select:{id:true,name:true,email:true},orderBy:[{name:"asc"},{id:"asc"}]});
+ return users.map(user=>({...user,isSelf:user.id===actor.id}));
 }
 
 async function inspectDraft(tx:Tx,data:SaleDraft,locationId:string,context:Awaited<ReturnType<typeof pricingContext>>,requesterPermissions:string[]) {
@@ -88,7 +89,7 @@ export async function requestPriceApproval(db:PrismaClient,actor:Principal,input
    if(!data.correctionOfId)throw new PosError("La caja pertenece a otro usuario.");
    assertAccess(actor,"sales.cancel",{locationId});
   }
-  if(assignedToId&&!await tx.user.findFirst({where:{AND:[{id:assignedToId},approverWhere(locationId,actor.id)]},select:{id:true}}))throw new PosError("Elige un supervisor o administrador habilitado en esta ubicación.");
+  if(assignedToId&&!await tx.user.findFirst({where:{AND:[{id:assignedToId},approverWhere(locationId)]},select:{id:true}}))throw new PosError("Elige un supervisor o administrador habilitado en esta ubicación.");
   const lock="sale:"+data.key;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))::text`;
   if(await tx.posSale.findUnique({where:{key:data.key},select:{id:true}}))throw new PosError("Ya se cobró esta venta.");
@@ -102,8 +103,9 @@ export async function requestPriceApproval(db:PrismaClient,actor:Principal,input
  });
 }
 
-export async function authorizedActor(tx:Tx,id:string,request:{requestedById:string;assignedToId:string|null;locationId:string}) {
- const user=await tx.user.findFirst({where:{AND:[{id},approverWhere(request.locationId,request.requestedById)]},
+export async function authorizedActor(tx:Tx,id:string,request:{requestedById:string;assignedToId:string|null;locationId:string},allowSelf=false) {
+ const selfAllowed=allowSelf&&request.assignedToId===id;
+ const user=await tx.user.findFirst({where:{AND:[{id},approverWhere(request.locationId,selfAllowed?undefined:request.requestedById)]},
   include:{roles:{include:{role:{include:{permissions:true}}}},locations:true}});
  if(!user||(request.assignedToId&&request.assignedToId!==id))throw new PosError("No tienes permiso para atender esta solicitud en esta ubicación.");
  return {id:user.id,active:user.active,permissions:user.roles.flatMap(r=>r.role.permissions.map(p=>p.permissionKey)),locationIds:user.locations.map(l=>l.locationId)};
@@ -114,7 +116,7 @@ export async function decidePriceApproval(db:PrismaClient,actor:Principal,id:str
   await tx.$queryRaw`SELECT id FROM "PriceApproval" WHERE id=${id} FOR UPDATE`;
   const request=await tx.priceApproval.findUniqueOrThrow({where:{id}});
   assertAccess(actor,"sales.approve",{locationId:request.locationId,moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"sales"}}))?.enabled??false});
-  await authorizedActor(tx,actor.id,request);
+  await authorizedActor(tx,actor.id,request,method==="device");
   if(request.status!=="PENDING"||request.expiresAt<=new Date())throw new PosError("La solicitud ya fue atendida o venció.");
   const payload=request.payload as unknown as ApprovalPayload;
   let fingerprint=request.fingerprint, updated:Prisma.InputJsonValue|undefined;
@@ -136,7 +138,7 @@ export async function decidePriceApproval(db:PrismaClient,actor:Principal,id:str
   }
   const status=approve?(adjustments.length?"ADJUSTED":"APPROVED"):"REJECTED";
   await tx.priceApproval.update({where:{id},data:{approvedById:actor.id,status,fingerprint,payload:updated}});
-  await tx.auditEvent.create({data:{actorId:actor.id,action:approve?"pricing.approval.approve":"pricing.approval.reject",entity:"PriceApproval",entityId:id,metadata:{method,adjustments}}});
+  await tx.auditEvent.create({data:{actorId:actor.id,action:approve?"pricing.approval.approve":"pricing.approval.reject",entity:"PriceApproval",entityId:id,metadata:{method,selfAuthorized:actor.id===request.requestedById,adjustments}}});
  });
 }
 
@@ -154,7 +156,7 @@ export function adjustDraftPrices(draft:SaleDraft,adjustments:PriceChanges):Sale
 export async function approveAtRegister(db:PrismaClient,requester:Principal,id:string,password:string){
  const request=await db.priceApproval.findFirst({where:{id,requestedById:requester.id,status:"PENDING",expiresAt:{gt:new Date()}}});
  if(!request?.assignedToId)throw new PosError("Selecciona un autorizador y solicita la aprobación primero.");
- const approver=await authorizedActor(db,request.assignedToId,request);
+ const approver=await authorizedActor(db,request.assignedToId,request,true);
  await verifyRegisterApproverPassword(db,approver.id,password);
  await decidePriceApproval(db,approver,id,true,[],"device");
 }
@@ -179,6 +181,6 @@ export async function validateApproval(tx:Tx,actor:Principal,id:string|undefined
  await tx.$queryRaw`SELECT id FROM "PriceApproval" WHERE id=${id} FOR UPDATE`;
  const approval=await tx.priceApproval.findUnique({where:{id}});
  if(!approval||!["APPROVED","ADJUSTED"].includes(approval.status)||approval.usedAt||approval.requestedById!==actor.id||approval.locationId!==locationId||approval.fingerprint!==fingerprint||approval.expiresAt<=new Date()||!approval.approvedById)throw new PosError("La autorización no corresponde a este ticket, venció o ya fue utilizada. Solicita otra.");
- await authorizedActor(tx,approval.approvedById,approval);
+ await authorizedActor(tx,approval.approvedById,approval,true);
  return approval.payload as unknown as ApprovalPayload;
 }

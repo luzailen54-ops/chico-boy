@@ -7,6 +7,17 @@ const panel = "my-8 rounded-xl border border-slate-200 p-6";
 const field = "mt-2 w-full rounded-lg border border-slate-300 bg-white p-3";
 const button = "self-end rounded-lg bg-teal-700 p-3 font-bold text-white disabled:opacity-40";
 
+async function OpeningFundsFields() {
+  const accounts=await db.treasuryAccount.findMany({where:{active:true,kind:{in:["VAULT","BANK"]}},orderBy:{name:"asc"}});
+  return <>
+    <label>Fondo inicial<input name="openingAmount" type="number" min="0" step="0.01" className={field} placeholder="Usar lo dejado al cierre"/></label>
+    <label>Origen del dinero adicional<select name="treasuryAccountId" className={field}>
+      <option value="">Fondo del cierre anterior</option>
+      {accounts.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}
+    </select></label>
+  </>;
+}
+
 export async function CashOpeningPanel({ actor, correct }: { actor: Principal; correct?: string }) {
   const prepared = await db.cashOpening.findUnique({
     where: { cashierId: actor.id },
@@ -47,7 +58,7 @@ export async function CashOpeningPanel({ actor, correct }: { actor: Principal; c
     {registers.length ? <form action={openAction} className="mt-5 grid gap-5 md:grid-cols-3">
       <input type="hidden" name="correct" value={correct ?? ""} />
       <label>Caja<select name="registerId" required className={field}>{registers.map(register => <option key={register.id} value={register.id}>{register.branch.name} · {register.name}</option>)}</select></label>
-      <label>Fondo inicial en efectivo<input name="openingAmount" required type="number" min="0" step="0.01" defaultValue="0" className={field} /></label>
+      <OpeningFundsFields/>
       <button className={button}>Abrir caja</button>
     </form> : <p className="mt-3">No tienes cajas disponibles en tus ubicaciones.</p>}
   </section>;
@@ -83,7 +94,7 @@ export async function PrepareOpeningPanel({ actor }: { actor: Principal }) {
     {registers.length && cashiers.length ? <form action={prepareOpeningAction} className="mt-5 grid gap-4 lg:grid-cols-4">
       <label>Cajero<select name="cashierId" required className={field} defaultValue=""><option value="" disabled>Seleccionar cajero</option>{cashiers.map(cashier => <option key={cashier.id} value={cashier.id}>{cashier.name} · {cashier.email}</option>)}</select></label>
       <label>Caja<select name="registerId" required className={field} defaultValue=""><option value="" disabled>Seleccionar caja</option>{registers.map(register => <option key={register.id} value={register.id}>{register.branch.name} · {register.name}</option>)}</select></label>
-      <label>Fondo inicial<input name="openingAmount" required type="number" min="0" step="0.01" className={field} /></label>
+      <OpeningFundsFields/>
       <button className={button}>Guardar preparación</button>
     </form> : <p className="mt-4">Necesitas una caja disponible y un cajero activo con ubicación asignada.</p>}
     {!!pending.length && <ul className="mt-5 divide-y">

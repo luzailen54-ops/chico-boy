@@ -291,6 +291,7 @@ model CashRegister {
   pendingOpening CashOpening?
 }
 model CashOpening {
+  treasuryAccountId String?
   id String @id @default(uuid())
   cashierId String @unique
   cashier User @relation(fields: [cashierId], references: [id], onDelete: Cascade)
@@ -301,6 +302,11 @@ model CashOpening {
   revision String
 }
 model CashSession {
+  creditCollections CreditCollection[]
+  bankDeposit CashBankDeposit?
+  retainedAmount Decimal? @db.Decimal(14,2)
+  closingTreasuryAccountId String?
+  supplierPayments SupplierPayment[]
  advances LayawayPayment[]
  commercialCancellations CommercialCancellation[]
   id String @id @default(uuid())
@@ -319,6 +325,9 @@ model CashSession {
   @@index([registerId, openedAt])
 }
 model PosSale {
+  creditCarriedAmount Decimal @default(0) @db.Decimal(14,2)
+  creditDueDate DateTime? @db.Date
+  creditCollections CreditCollection[]
   commercialDocumentId String? @unique
   commercialDocument CommercialDocument? @relation(fields:[commercialDocumentId],references:[id],onDelete:Restrict)
   cancellation SaleCancellation?
@@ -353,6 +362,25 @@ model PosSale {
   items PosSaleItem[]
   @@index([createdAt])
 }
+model CreditCollection {
+  customerCreditId String?
+  customerCredit CreditAdjustmentSettlement? @relation(fields:[customerCreditId],references:[cancellationId],onDelete:Restrict)
+  id String @id @default(uuid())
+  key String @unique
+  saleId String
+  sale PosSale @relation(fields:[saleId],references:[id],onDelete:Restrict)
+  sessionId String?
+  session CashSession? @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+  treasuryAccountId String?
+  treasuryAccount TreasuryAccount? @relation(fields:[treasuryAccountId],references:[id],onDelete:Restrict)
+  amount Decimal @db.Decimal(14,2)
+  reference String
+  createdAt DateTime @default(now())
+  createdById String
+  @@index([saleId])
+  @@index([sessionId])
+  @@index([customerCreditId])
+}
 model PosSaleItem {
   minimumExceptionApprovalId String?
   minimumExceptionApproval PriceApproval? @relation("MinimumExceptionApproval", fields:[minimumExceptionApprovalId], references:[id], onDelete: Restrict)
@@ -377,6 +405,9 @@ model PosSaleItem {
   @@index([productId])
 }
 model GoodsReceipt {
+  paymentTerms String @default("CREDIT")
+  dueDate DateTime? @db.Date
+  supplierPayments SupplierPayment[]
   id String @id @default(uuid())
   number Int @unique @default(autoincrement())
   key String @unique
@@ -388,6 +419,65 @@ model GoodsReceipt {
   total Decimal @db.Decimal(14, 2)
   items GoodsReceiptItem[]
   @@index([createdAt])
+}
+model SupplierPayment {
+  treasuryAccountId String?
+  treasuryAccount TreasuryAccount? @relation(fields:[treasuryAccountId],references:[id],onDelete:Restrict)
+  id String @id @default(uuid())
+  key String @unique
+  receiptId String
+  receipt GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  sessionId String?
+  session CashSession? @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  method String
+  amount Decimal @db.Decimal(14, 2)
+  reference String
+  createdById String
+  createdAt DateTime @default(now())
+  @@index([receiptId])
+  @@index([sessionId])
+}
+model TreasuryAccount {
+  creditRefunds CreditAdjustmentSettlement[]
+  creditCollections CreditCollection[]
+  depositsInTransit CashBankDeposit[] @relation("DepositTransit")
+  depositsAtBank CashBankDeposit[] @relation("DepositBank")
+  expenses TreasuryExpense[]
+  id String @id @default(uuid())
+  name String @unique
+  kind String
+  active Boolean @default(true)
+  pettyLimit Decimal? @db.Decimal(14,2)
+  supplierPayments SupplierPayment[]
+}
+model CashBankDeposit {
+  sessionId String @id
+  session CashSession @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+  transitId String?
+  transit TreasuryAccount? @relation("DepositTransit", fields:[transitId],references:[id],onDelete:Restrict)
+  bankId String
+  bank TreasuryAccount @relation("DepositBank", fields:[bankId],references:[id],onDelete:Restrict)
+  amount Decimal @db.Decimal(14,2)
+  responsible String
+  reference String?
+  confirmedAt DateTime?
+  confirmedById String?
+  createdAt DateTime @default(now())
+  @@unique([bankId,reference])
+}
+
+model TreasuryExpense {
+  id String @id @default(uuid())
+  key String @unique
+  accountId String
+  account TreasuryAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  category String
+  description String
+  reference String
+  amount Decimal @db.Decimal(14,2)
+  expenseDate DateTime @db.Date
+  createdAt DateTime @default(now())
+  createdById String
 }
 model GoodsReceiptItem {
   id String @id @default(uuid())
@@ -480,6 +570,7 @@ model Reservation {
   @@index([status, expiresAt])
 }
 model Customer {
+  creditSettlements CreditAdjustmentSettlement[]
   wholesale Boolean @default(false)
   sales PosSale[]
   id        String @id @default(uuid())
@@ -631,6 +722,7 @@ model PosPayment {
 }
 
 model SaleCancellation {
+  creditSettlement CreditAdjustmentSettlement?
  id String @id @default(uuid())
  number Int @unique @default(autoincrement())
  key String @unique
@@ -651,6 +743,20 @@ model SaleCancellation {
  refunds SaleRefund[]
  items SaleCancellationItem[]
  @@index([createdAt])
+}
+model CreditAdjustmentSettlement {
+  applications CreditCollection[]
+  cancellationId String @id
+  cancellation SaleCancellation @relation(fields:[cancellationId],references:[id],onDelete:Restrict)
+  customerId String
+  customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict)
+  kind String
+  amount Decimal @db.Decimal(14,2)
+  treasuryAccountId String?
+  treasuryAccount TreasuryAccount? @relation(fields:[treasuryAccountId],references:[id],onDelete:Restrict)
+  reference String
+  createdAt DateTime @default(now())
+  @@index([customerId,kind])
 }
 model SaleRefund {
  id String @id @default(uuid())
@@ -708,6 +814,8 @@ model BackupJob {
 }
 
 model CommercialDocument {
+ dispatch CommercialDispatch?
+ provisional Boolean @default(false)
  id String @id @default(uuid())
  number Int @unique @default(autoincrement())
  key String @unique
@@ -734,6 +842,14 @@ model CommercialDocument {
  cancellation CommercialCancellation?
  sale PosSale?
  @@index([locationId,createdAt])
+}
+model CommercialDispatch {
+  documentId String @id
+  document CommercialDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+  courier String
+  status String
+  createdAt DateTime @default(now())
+  completedAt DateTime?
 }
 model LayawayPayment {
  id String @id @default(uuid())
