@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {returnPlan,cancellationSchema} from '@/modules/pos/cancellation-plan';
 import {editReceipt} from '@/modules/pos/receipt-edit';
-import {claimDrawerToken,issueDrawerToken,reportDrawerResult} from '@/modules/pos/drawer-opening';
+import {authorizeDrawerPrint,claimDrawerToken,issueDrawerToken,reportDrawerResult} from '@/modules/pos/drawer-opening';
 it('reintegra unidades al costo original mezclándolo con el saldo actual',()=>{expect(returnPlan({quantity:5,cost:'20.0000'},{quantity:5,unitCost:'10.0000'},true)).toEqual({quantity:10,cost:'15.0000',delta:5000});});
 it('mercancía no devuelta conserva existencia y costo',()=>{expect(returnPlan({quantity:4,cost:null},{quantity:2,unitCost:'20.0000'},false)).toEqual({quantity:4,cost:null,delta:0});});
 it('valora devoluciones cuando no queda stock y rechaza saldo sin valorar o excesivo',()=>{expect(returnPlan({quantity:0,cost:null},{quantity:2,unitCost:'12.3456'},true)).toEqual({quantity:2,cost:'12.3456',delta:2469});expect(()=>returnPlan({quantity:1,cost:null},{quantity:1,unitCost:'10'},true)).toThrow('costo');expect(()=>returnPlan({quantity:1000000,cost:'1'},{quantity:1,unitCost:'1'},true)).toThrow('máxima');});
@@ -60,4 +60,11 @@ it('una orden aprobada del cajón es de un solo uso y guarda solo el hash',async
  expect(row.status).toBe('SENT');
  expect(row.tokenHash).toBeNull();
  await expect(issueDrawerToken(db as never,actor,row.id)).rejects.toThrow('no está disponible');
+ row.status='APPROVED';
+ const oldUsbToken=await issueDrawerToken(db as never,actor,row.id);
+ await authorizeDrawerPrint(db as never,actor,row.id);
+ expect(row.status).toBe('PRINT_REQUESTED');
+ expect(row.tokenHash).toBeNull();
+ await expect(claimDrawerToken(db as never,oldUsbToken)).rejects.toThrow('no disponible');
+ await expect(authorizeDrawerPrint(db as never,actor,row.id)).rejects.toThrow('no está disponible');
 });

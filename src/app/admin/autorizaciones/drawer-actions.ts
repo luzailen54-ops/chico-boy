@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
-import { approveDrawerAtDevice, decideDrawerOpening, issueDrawerToken, requestDrawerOpening } from "@/modules/pos/drawer-opening";
+import { approveDrawerAtDevice, authorizeDrawerPrint, decideDrawerOpening, issueDrawerToken, requestDrawerOpening } from "@/modules/pos/drawer-opening";
 import { PosError } from "@/modules/pos/domain";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -45,6 +45,14 @@ export async function drawerTokenAction(id:string){
     const actor=await requirePermission("sales.use","sales");
     return {token:await issueDrawerToken(db,actor,z.uuid().parse(id)),error:""};
   }catch(error){return {token:"",error:message(error)};}
+}
+
+export async function drawerPrintAction(id:string){
+  try{
+    const actor=await requirePermission("sales.use","sales");
+    await authorizeDrawerPrint(db,actor,z.uuid().parse(id));
+    return {error:""};
+  }catch(error){return {error:message(error)};}
 }
 
 export async function decideDrawerAction(form:FormData){
