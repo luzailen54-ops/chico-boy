@@ -15,6 +15,17 @@ export function treasuryLedgerAccount(id: string) {
   return `tesoreria:${id}`;
 }
 
+export function paymentLedgerAccount(payment:{method:string;treasuryAccountId?:string|null}){
+  if(payment.method==="CASH")return "1101";
+  return payment.treasuryAccountId?treasuryLedgerAccount(payment.treasuryAccountId):"1102";
+}
+
+export async function treasuryBankDestination(tx:Tx,accountId:string) {
+  const account=await tx.treasuryAccount.findFirst({where:{id:accountId,active:true,kind:"BANK"}});
+  if(!account)throw new PosError("Selecciona una cuenta bancaria activa de Tesorería.");
+  return {bankName:account.name,treasuryAccountId:account.id};
+}
+
 export async function treasuryBalance(db: Pick<Tx, "journalLine">, id: string) {
   const lines = await db.journalLine.aggregate({
     where: { account: treasuryLedgerAccount(id) },

@@ -1,6 +1,6 @@
 import {readCommercialItems,snapshotPrice} from "@/modules/commercial/domain";
 import {cashExpected} from "./cash-balance";
-import {lockTreasuryAccount, postTreasuryEntry, treasuryBalance, treasuryLedgerAccount} from "./treasury";
+import {treasuryBankDestination, paymentLedgerAccount, lockTreasuryAccount, postTreasuryEntry, treasuryBalance, treasuryLedgerAccount} from "./treasury";
 import {assertMinimumSale,reviewedMinimum} from "./price-floor";
 import type { PrismaClient, Prisma } from "@/generated/client-commercial/client";
 import { randomUUID } from "node:crypto";
@@ -264,14 +264,17 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
     const creditCarriedAmount=Math.min(creditCorrection?.carried??0,total);
     if(creditDueDate&&(!context.customer||commercial?.prepaid))throw new PosError("La factura a crédito requiere un cliente registrado.");
     const plan:ReturnType<typeof paymentPlan>=creditDueDate?{paymentMethod:"CREDIT",tendered:0,change:0,rows:[]}:paymentPlan(total,paymentInputs),paymentRows=[];
-    if(commercial?.prepaid){const previousPayments=await tx.layawayPayment.findMany({where:{documentId:commercial.documentId},orderBy:{number:"asc"}});if(previousPayments.reduce((n,p)=>n+units(p.amount),0)!==total)throw new PosError("El apartado debe estar totalmente pagado.");const grouped=new Map<string,{method:string;bankId:string|null;bankName:string|null;reference:string;amount:string;tendered:string;fromLayaway:boolean}>();for(const payment of previousPayments){const key=payment.method+":"+(payment.bankId??"");const previous=grouped.get(key),value=units(previous?.amount??0)+units(payment.amount);grouped.set(key,{method:payment.method,bankId:payment.bankId,bankName:payment.bankName,reference:"Anticipos de apartado #"+commercialDocument!.number,amount:amount(value),tendered:amount(value),fromLayaway:true});}paymentRows.push(...grouped.values());plan.paymentMethod=paymentRows.length>1?"MIXED":paymentRows[0].method;plan.tendered=total;plan.change=0;
-    }else for(const p of plan.rows){let bankName:string|null=null;if(p.method==="TRANSFER"){await tx.$queryRaw`SELECT id FROM "Bank" WHERE id=${p.bankId} FOR SHARE`;const bank=await tx.bank.findFirst({where:{id:p.bankId!,active:true}});if(!bank)throw new PosError("Banco inactivo o no disponible.");bankName=bank.name;}paymentRows.push({...p,bankName,fromLayaway:false});}
+    if(commercial?.prepaid){const previousPayments=await tx.layawayPayment.findMany({where:{documentId:commercial.documentId},orderBy:{number:"asc"}});if(previousPayments.reduce((n,p)=>n+units(p.amount),0)!==total)throw new PosError("El apartado debe estar totalmente pagado.");const grouped=new Map<string,{method:string;bankId:string|null;bankName:string|null;reference:string;amount:string;tendered:string;fromLayaway:boolean;treasuryAccountId:string|null}>();for(const payment of previousPayments){const key=payment.method+":"+(payment.bankId??"")+":"+(payment.treasuryAccountId??"");const previous=grouped.get(key),value=units(previous?.amount??0)+units(payment.amount);grouped.set(key,{method:payment.method,bankId:payment.bankId,bankName:payment.bankName,reference:"Anticipos de apartado #"+commercialDocument!.number,amount:amount(value),tendered:amount(value),fromLayaway:true,treasuryAccountId:payment.treasuryAccountId});}paymentRows.push(...grouped.values());plan.paymentMethod=paymentRows.length>1?"MIXED":paymentRows[0].method;plan.tendered=total;plan.change=0;
+    }else for(const p of plan.rows){
+      const destination=p.method==="TRANSFER"?await treasuryBankDestination(tx,p.bankId!):{bankName:null,treasuryAccountId:null};
+      paymentRows.push({...p,bankId:null,...destination,fromLayaway:false});
+    }
     const tendered=plan.tendered;
     const sale = await tx.posSale.create({ data: { commercialDocumentId:commercial?.documentId,correctionOfId, key: data.key, sessionId: session.id, createdById: actor.id, customerId:context.customer?.id,approvalId:approved?data.approvalId:undefined,customerName: context.customer?.name || data.customerName || "Consumidor", subtotal: amount(subtotal), discount: amount(discount), total: amount(total), costTotal: amount(costTotal), ...services, creditDueDate,creditCarriedAmount:amount(creditCarriedAmount),paymentMethod:plan.paymentMethod, tendered: amount(tendered), change: amount(plan.change),payments:{create:paymentRows}, items: { create: items } } });
     if(items.length)await tx.inventoryDocument.create({ data: { idempotencyKey: `sale:${sale.id}`, type: "SALE", status: "POSTED", createdById: actor.id, reason: `Venta interna #${sale.number}`, reference: sale.id, postedAt: new Date(), movements: { create: items.map(i => ({ productId: i.productId, locationId: register.locationId, quantity: -i.quantity })) } } });
     for (const i of items) await tx.stockBalance.update({ where: { productId_locationId: { productId: i.productId, locationId: register.locationId } }, data: { onHand: { decrement: i.quantity } } });
     await journal(tx,actor,`sale:${sale.id}`,`Venta interna #${sale.number}`, [
-      ...(creditDueDate?[{account:"1130",debit:total,credit:0}]:commercial?.prepaid?[{account:"2301",debit:total,credit:0}]:paymentRows.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:units(p.amount),credit:0}))),
+      ...(creditDueDate?[{account:"1130",debit:total,credit:0}]:commercial?.prepaid?[{account:"2301",debit:total,credit:0}]:paymentRows.map(p=>({account:paymentLedgerAccount(p),debit:units(p.amount),credit:0}))),
       ...saleRevenue(total,services).map(({account,cents})=>({account,debit:0,credit:cents})),
       ...(items.length?[{account:"5101",debit:costTotal,credit:0},{account:"1201",debit:0,credit:costTotal}]:[]),
     ]);

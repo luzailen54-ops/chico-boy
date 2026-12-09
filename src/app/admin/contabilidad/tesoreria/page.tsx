@@ -54,6 +54,7 @@ export default async function TreasuryPage({searchParams}: {searchParams: Promis
     <div className="grid gap-5 lg:grid-cols-2">
       <form action={save} className="space-y-3 rounded-xl border p-5">
         <h2 className="text-lg font-bold">Nueva cuenta</h2>
+        <p className="text-sm text-slate-600">Las cuentas de tipo Banco también aparecen al cobrar una transferencia.</p>
         <input type="hidden" name="operation" value="create"/>
         <label>Nombre<input name="name" className={field} minLength={2} maxLength={80} required/></label>
         <label>Tipo<select name="kind" className={field}>
