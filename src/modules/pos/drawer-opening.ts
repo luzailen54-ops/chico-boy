@@ -82,6 +82,22 @@ export async function issueDrawerToken(db:PrismaClient,actor:Principal,id:string
   });
 }
 
+export async function authorizeDrawerPrint(db:PrismaClient,actor:Principal,id:string){
+  await db.$transaction(async tx=>{
+    const request=await lockRequest(tx,id);
+    assertAccess(actor,"sales.use",{locationId:request.locationId});
+    if(request.requestedById!==actor.id||request.status!=="APPROVED"||request.expiresAt<=new Date())throw new PosError("La autorización ya no está disponible.");
+    const session=await liveDrawerSession(tx,request.sessionId,actor.id);
+    if(session.register.locationId!==request.locationId)throw new PosError("Cambió la ubicación de la caja.");
+    await authorizedActor(tx,request.assignedToId,request);
+    await tx.drawerOpeningRequest.update({where:{id},data:{status:"PRINT_REQUESTED",claimedAt:new Date(),tokenHash:null,tokenExpiresAt:null}});
+    await tx.auditEvent.create({data:{
+      actorId:actor.id,action:"drawer.print.request",entity:"DrawerOpeningRequest",entityId:id,
+      metadata:{authorizedBy:request.assignedToId,sessionId:request.sessionId},
+    }});
+  });
+}
+
 export async function claimDrawerToken(db:PrismaClient,token:string){
   return db.$transaction(async tx=>{
     const tokenHash=hashToken(token);

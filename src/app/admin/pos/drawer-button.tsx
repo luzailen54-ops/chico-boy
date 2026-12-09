@@ -2,13 +2,15 @@
 
 import {useEffect,useState} from "react";
 import {ApprovalDialog} from "./approval-dialog";
-import {approveDrawerAtDeviceAction,drawerStatusAction,drawerTokenAction,requestDrawerAction} from "../autorizaciones/drawer-actions";
+import {approveDrawerAtDeviceAction,drawerPrintAction,drawerStatusAction,drawerTokenAction,requestDrawerAction} from "../autorizaciones/drawer-actions";
+import {drawerPrintSlip} from "./drawer-print-slip";
 
 const messages:Record<string,string>={
   PENDING:"Esperando respuesta del autorizador.",
   APPROVED:"Apertura autorizada.",
   SENDING:"El conector está enviando la orden a la impresora.",
   SENT:"Orden enviada a la impresora. Comprueba el cajón.",
+  PRINT_REQUESTED:"Usa la 2Connect en el diálogo de impresión y comprueba el cajón.",
   FAILED:"El conector no pudo completar el envío. Revisa el cajón y la conexión antes de solicitar otra apertura.",
   UNKNOWN:"El conector no confirmó el resultado. Revisa el cajón antes de solicitar otra apertura.",
   REJECTED:"Se rechazó la apertura.",
@@ -49,7 +51,7 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
   },[command]);
 
   useEffect(()=>{
-    if(status==="SENDING"||status==="SENT"||status==="FAILED"){
+    if(status==="SENDING"||status==="SENT"||status==="FAILED"||status==="PRINT_REQUESTED"){
       setMessage("");
       setCommand(null);
       setAttempted(false);
@@ -91,12 +93,36 @@ export function DrawerButton({sessionId,initial}:{sessionId:string;initial:{id:s
     finally{setBusy(false);}
   }
 
+  async function printLine(){
+    if(!requestId||busy)return;
+    const preview=window.open("about:blank","_blank","popup,width=480,height=300");
+    if(!preview){setMessage("Permite las ventanas emergentes de Chico Boy y vuelve a intentarlo.");return;}
+    preview.opener=null;
+    setBusy(true);setMessage("");
+    try{
+      const result=await drawerPrintAction(requestId);
+      if(result.error){preview.close();setMessage(result.error);return;}
+      setRequest({id:requestId,status:"PRINT_REQUESTED"});
+      if(!preview.closed){
+        preview.document.open();
+        preview.document.write(drawerPrintSlip);
+        preview.document.close();
+        preview.addEventListener("afterprint",()=>preview.close(),{once:true});
+        preview.focus();
+        preview.print();
+      }
+    }catch{preview.close();setMessage("No se pudo abrir el diálogo de impresión. Comprueba el cajón antes de solicitar otra apertura.");}
+    finally{setBusy(false);}
+  }
+
   const button="rounded-lg border border-teal-600 px-3 py-2 text-xs font-semibold text-teal-800";
   return <div className="flex flex-wrap items-center gap-2">
-    {status==="APPROVED"?(command
-      ?<a className={button} href={`chicoboy-drawer://open/${command.token}`} onClick={()=>{setAttempted(true);setMessage("Esperando al conector de Windows…");}}>Abrir cajón USB</a>
-      :<button type="button" className={button} disabled={busy} onClick={()=>void prepare()}>Preparar apertura USB</button>
-    ):status==="SENDING"?null:
+    {status==="APPROVED"?<>
+      <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white" disabled={busy} onClick={()=>void printLine()}>Abrir con impresión mínima</button>
+      {command
+       ?<a className={button} href={busy?undefined:`chicoboy-drawer://open/${command.token}`} aria-disabled={busy} onClick={()=>{setAttempted(true);setMessage("Esperando al conector de Windows…");}}>Abrir cajón USB</a>
+       :<button type="button" className={button} disabled={busy} onClick={()=>void prepare()}>Usar conector USB</button>}
+    </>:status==="SENDING"?null:
       <button type="button" className={button} disabled={busy} onClick={()=>{setMessage("");setOpen(true);}}>
         {status==="PENDING"?"Solicitar a otro autorizador":"Abrir cajón sin venta"}
       </button>}
