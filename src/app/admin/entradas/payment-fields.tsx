@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 
 export type TreasuryChoice = {id:string; name:string; kind:string};
 
@@ -31,6 +32,10 @@ export function SupplierPaymentFields({receipt = false, accounts}: {receipt?: bo
         {method==="CASH"&&<option value="drawer">Caja de venta (excepción)</option>}
       </select></label>
       <input type="hidden" name="treasuryAccountId" value={drawer?"":source}/>
+      {!choices.length&&<p className="text-sm text-slate-600">
+        {method==="CASH"?"No hay bóvedas ni cajas chicas activas.":"No hay cuentas bancarias activas para este medio de pago."}
+        {" "}<Link href="/admin/contabilidad/tesoreria" className="font-semibold text-teal-700 underline">Configurar cuentas en Tesorería</Link>.
+      </p>}
       {drawer?<label>Motivo de la salida<input name={receipt?"supplierReference":"cashExceptionReason"} minLength={5} maxLength={150} required /></label>:
         <label>Referencia del pago<input name={receipt ? "supplierReference" : "reference"} maxLength={150} required={method !== "CASH"} /></label>}
     </>}

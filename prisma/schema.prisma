@@ -438,6 +438,8 @@ model SupplierPayment {
   @@index([sessionId])
 }
 model TreasuryAccount {
+  invoicePayments PosPayment[]
+  layawayPayments LayawayPayment[]
   creditRefunds CreditAdjustmentSettlement[]
   creditCollections CreditCollection[]
   depositsInTransit CashBankDeposit[] @relation("DepositTransit")
@@ -705,6 +707,8 @@ model Bank {
  payments PosPayment[]
 }
 model PosPayment {
+ treasuryAccountId String?
+ treasuryAccount TreasuryAccount? @relation(fields:[treasuryAccountId],references:[id],onDelete:Restrict)
  fromLayaway Boolean @default(false)
   refund SaleRefund?
  id String @id @default(uuid())
@@ -852,6 +856,8 @@ model CommercialDispatch {
   completedAt DateTime?
 }
 model LayawayPayment {
+ treasuryAccountId String?
+ treasuryAccount TreasuryAccount? @relation(fields:[treasuryAccountId],references:[id],onDelete:Restrict)
  id String @id @default(uuid())
  number Int @unique @default(autoincrement())
  key String @unique

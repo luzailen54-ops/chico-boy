@@ -4,7 +4,7 @@ import {amount,units,PosError,saleSchema,saleRevenue} from "./domain";
 import {cancellationRequestSchema,returnPlan} from "./cancellation-plan";
 import {cashExpected} from "./cash-balance";
 import {confirmSaleTransaction} from "./operations";
-import {lockTreasuryAccount,postTreasuryEntry,treasuryBalance,treasuryLedgerAccount} from "./treasury";
+import {paymentLedgerAccount, lockTreasuryAccount,postTreasuryEntry,treasuryBalance,treasuryLedgerAccount} from "./treasury";
 type Tx=Prisma.TransactionClient;
 type Input=ReturnType<typeof cancellationRequestSchema.parse>;
 async function lockContext(tx:Tx,actor:Principal,data:Input,correction=false){
@@ -50,7 +50,7 @@ async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awai
  if(data.restock&&sale.items.length){const original=await tx.inventoryDocument.findUniqueOrThrow({where:{idempotencyKey:"sale:"+sale.id}});await tx.inventoryDocument.create({data:{idempotencyKey:"cancel:"+cancellation.id,type:"REVERSAL",status:"POSTED",reason:`Anulación #${cancellation.number} de factura #${sale.number}`,reference:sale.id,reversalOfId:original.id,createdById:actor.id,postedAt:new Date(),movements:{create:sale.items.map(i=>({productId:i.productId,locationId:sale.session.register.locationId,quantity:i.quantity}))}}});}
  const cost=units(sale.costTotal),difference=cost-delta,lines=[
   ...saleRevenue(units(sale.total),sale).map(({account,cents})=>({account,debit:amount(cents),credit:"0.00"})),
-  ...sale.payments.map(p=>({account:p.method==="CASH"?"1101":"1102",debit:"0.00",credit:p.amount.toFixed(2)})),
+  ...sale.payments.map(p=>({account:paymentLedgerAccount(p),debit:"0.00",credit:p.amount.toFixed(2)})),
   ...(sale.paymentMethod==="CREDIT"?[{account:"1130",debit:"0.00",credit:sale.total.toFixed(2)}]:[]),
   ...(sale.items.length?[{account:"5101",debit:"0.00",credit:sale.costTotal.toFixed(2)},...(data.restock?
    [{account:"1201",debit:amount(Math.max(0,delta)),credit:amount(Math.max(0,-delta))},{account:"5102",debit:amount(Math.max(0,difference)),credit:amount(Math.max(0,-difference))}]
