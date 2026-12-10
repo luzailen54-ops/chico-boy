@@ -133,6 +133,7 @@ model Category {
   products Product[]
 }
 model Product {
+  purchaseCost     Decimal? @db.Decimal(14,4)
   maxRetailDiscountAmount Decimal? @db.Decimal(14,2)
   maxWholesaleDiscountAmount Decimal? @db.Decimal(14,2)
   id               String @id @default(uuid())

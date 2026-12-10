@@ -1,7 +1,8 @@
 import "server-only";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
-import { classificationSchema, productSchema } from "./validation";
+import { classificationSchema, productFormSchema } from "./validation";
+import { slugify } from "@/modules/imports/mapping";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -16,9 +17,11 @@ export async function saveClassification(kind: "brand" | "category", input: unkn
     return record;
   });
 }
+export class ProductConflict extends Error {}
+
 export async function saveProduct(input: unknown, image?: File) {
   const actor = await requirePermission("catalog.manage", "catalog");
-  const { id, ...data } = productSchema.parse(input);
+  const { id, ...data } = productFormSchema.parse(input);
   let upload: { storageKey: string; mimeType: string; sizeBytes: number } | undefined;
   if (image && image.size) {
     if(image.size > 5 * 1024 * 1024) throw new Error("La imagen debe pesar menos de 5 MB.");
@@ -33,9 +36,29 @@ export async function saveProduct(input: unknown, image?: File) {
     upload = { storageKey, mimeType: png ? "image/png" : jpg ? "image/jpeg" : "image/webp", sizeBytes: bytes.length };
   }
   try { return await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('catalog:product-identity',0))::text`;
     await tx.brand.findUniqueOrThrow({ where: { id: data.brandId } });
     await tx.category.findUniqueOrThrow({ where: { id: data.categoryId } });
-    const product = id ? await tx.product.update({ where: { id }, data }) : await tx.product.create({ data });
+    const original=id?await tx.product.findUniqueOrThrow({where:{id},select:{name:true,sku:true,slug:true}}):null;
+    const [duplicate]=await tx.$queryRaw<{nameTaken:boolean;skuTaken:boolean}[]>`
+      SELECT
+        (${original?.name??null}::text IS NULL OR catalog_product_name_key(${original?.name??null}::text)<>catalog_product_name_key(${data.name}))
+          AND EXISTS(SELECT 1 FROM "Product" WHERE id<>COALESCE(${id??null}::text,'') AND catalog_product_name_key(name)=catalog_product_name_key(${data.name})) AS "nameTaken",
+        (${original?.sku??null}::text IS NULL OR upper(btrim(${original?.sku??null}::text))<>upper(btrim(${data.sku})))
+          AND EXISTS(SELECT 1 FROM "Product" WHERE id<>COALESCE(${id??null}::text,'') AND upper(btrim(sku))=upper(btrim(${data.sku}))) AS "skuTaken"
+    `;
+    if(duplicate.skuTaken)throw new ProductConflict("Ya existe un producto con ese código. Usa un código distinto.");
+    if(duplicate.nameTaken)throw new ProductConflict("Ya existe un producto con ese nombre. Especifica la variante, modelo o presentación.");
+    let slug=original?.slug;
+    if(!slug){
+      const base=slugify(data.name)||slugify(data.sku)||"producto";
+      const occupied=new Set((await tx.product.findMany({
+        where:{OR:[{slug:base},{slug:{startsWith:`${base}-`}}]},select:{slug:true},
+      })).map(product=>product.slug));
+      slug=base;
+      for(let number=2;occupied.has(slug);number++)slug=`${base}-${number}`;
+    }
+    const product = id ? await tx.product.update({ where: { id }, data }) : await tx.product.create({ data:{...data,slug} });
     if (upload) {
       const asset = await tx.mediaAsset.create({ data: { ...upload, alt: product.name } });
       const count = await tx.productImage.count({ where: { productId: product.id } });

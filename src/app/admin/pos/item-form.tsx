@@ -7,7 +7,7 @@ import {SupplierPaymentFields, type TreasuryChoice} from "../entradas/payment-fi
 import {ApprovalDialog} from "./approval-dialog";
 import type {PriceChanges} from "@/modules/pos/approvals";
 import {SALE_SERVICES,units} from "@/modules/pos/domain";
-type Product={active?:boolean;id:string;sku:string;name:string;price:string;retailPrice2?:string|null;minimumPrice?:string|null;available?:number;category?:string;image?:string;wholesalePrice?:string|null;maxRetailDiscount?:string|null;maxWholesaleDiscount?:string|null;maxRetailDiscountAmount?:string|null;maxWholesaleDiscountAmount?:string|null;allowManualPrice?:boolean};
+type Product={active?:boolean;id:string;sku:string;name:string;price:string;purchaseCost?:string;retailPrice2?:string|null;minimumPrice?:string|null;available?:number;category?:string;image?:string;wholesalePrice?:string|null;maxRetailDiscount?:string|null;maxWholesaleDiscount?:string|null;maxRetailDiscountAmount?:string|null;maxWholesaleDiscountAmount?:string|null;allowManualPrice?:boolean};
 export type Row={productId:string;quantity:number;cost:string;priceMode:"RETAIL"|"RETAIL2"|"WHOLESALE"|"MANUAL";discountPercent:string;discountType:"PERCENT"|"AMOUNT";discountAmount:string;manualPrice:string;finalUnitPrice?:string;pricing?:{retailPrice2?:string;minMarkupPercent?:string;maxRetailDiscountAmount?:string;maxWholesaleDiscountAmount?:string;wholesalePrice?:string;maxRetailDiscount?:string;maxWholesaleDiscount?:string;allowManualPrice?:boolean}};
 const currency=(cents:number)=>new Intl.NumberFormat("es-DO",{style:"currency",currency:"DOP"}).format(cents/100);
 function Submit({receipt,total,disabled,correction,pending}:{receipt:boolean;total:number;disabled:boolean;correction?:boolean;pending:boolean}){return <button type="submit" disabled={pending||disabled} className="checkout-button"><AdminIcon name={pending?"clock":receipt?"truck":"check"}/><span>{pending?"Registrando…":receipt?"Confirmar entrada":correction?"Guardar corrección":"Cobrar venta"}</span><strong>{currency(total)}</strong></button>;}
@@ -109,7 +109,7 @@ export function ItemForm({products:initialProducts,action,receipt=false,sessionI
   )));
  const invalid=rows.some(r=>products.find(p=>p.id===r.productId)?.active===false)||invalidPrices||
   (!receipt&&(mixedInvalid||(payment==="TRANSFER"&&!transferBank)||needsApproval&&!approved||total<=0||discountCents<0||(payment==="CASH"&&cashCents<total)))||(receipt&&!rows.length)||invalidServices;
- function add(p:Product){if(!receipt&&(p.available??0)<=0)return;setRows(current=>{const existing=current.find(r=>r.productId===p.id);if(existing&&(!receipt&&existing.quantity>=(p.available??0)))return current;return existing?current.map(r=>r.productId===p.id?{...r,quantity:r.quantity+1}:r):[...current,{productId:p.id,quantity:1,cost:"",priceMode:"RETAIL",discountPercent:"0",discountType:"PERCENT",discountAmount:"0",manualPrice:""}];});}
+ function add(p:Product){if(!receipt&&(p.available??0)<=0)return;setRows(current=>{const existing=current.find(r=>r.productId===p.id);if(existing&&(!receipt&&existing.quantity>=(p.available??0)))return current;return existing?current.map(r=>r.productId===p.id?{...r,quantity:r.quantity+1}:r):[...current,{productId:p.id,quantity:1,cost:receipt?p.purchaseCost??"":"",priceMode:"RETAIL",discountPercent:"0",discountType:"PERCENT",discountAmount:"0",manualPrice:""}];});}
  function changeQuantity(id:string,quantity:number){setRows(current=>current.map(r=>r.productId===id?{...r,quantity}:r));}
  async function clearTicket(){
   if(approval&&!receipt){
