@@ -1,5 +1,5 @@
 "use server";
-import { saveClassification, saveProduct } from "@/modules/catalog/service";
+import { ProductConflict, saveClassification, saveProduct } from "@/modules/catalog/service";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
@@ -19,12 +19,17 @@ export async function classificationAction(form: FormData) {
 }
 export async function productAction(form: FormData) {
   let failure = "";
-  try { await saveProduct({ id: form.get("id") || undefined, sku: form.get("sku"), name: form.get("name"), slug: form.get("slug"), brandId: form.get("brandId"), categoryId: form.get("categoryId"), price: form.get("price"), promotionalPrice: form.get("promotionalPrice") || null,
+  try { await saveProduct({ id: form.get("id") || undefined, sku: form.get("sku"), name: form.get("name"), purchaseCost:form.get("purchaseCost")||null, brandId: form.get("brandId"), categoryId: form.get("categoryId"), price: form.get("price"), promotionalPrice: form.get("promotionalPrice") || null,
     retailPrice2:form.get("retailPrice2")||null,minMarkupPercent:form.get("minMarkupPercent")||null,maxRetailDiscountAmount:form.get("maxRetailDiscountAmount")||null,maxWholesaleDiscountAmount:form.get("maxWholesaleDiscountAmount")||null,wholesalePrice:form.get("wholesalePrice")||null,maxRetailDiscount:form.get("maxRetailDiscount")||null,maxWholesaleDiscount:form.get("maxWholesaleDiscount")||null,allowManualPrice:form.get("allowManualPrice")==="on",
     shortDescription: form.get("shortDescription"), description: form.get("description"), active: form.get("active") === "on", visible: form.get("visible") === "on", featured: form.get("featured") === "on" }, form.get("image") as File); }
-  catch(error) { failure = errorText(error); }
+  catch(error) {
+    failure=error instanceof ProductConflict?error.message:error instanceof ZodError
+      ?error.issues.find(issue=>issue.path[0]==="purchaseCost")?.message??"Revisa el código, el nombre y los precios del producto."
+      :errorText(error);
+  }
   revalidatePath("/catalogo"); revalidatePath("/producto", "layout"); revalidatePath("/admin/catalogo");
   const params=new URLSearchParams(failure?{error:failure}:{saved:"1"});if(form.get("listQ"))params.set("q",String(form.get("listQ")).slice(0,150));if(form.get("listPage"))params.set("page",String(form.get("listPage")));
+  if(failure){params.set("productForm","1");if(form.get("id"))params.set("edit",String(form.get("id")));}
   redirect(`/admin/catalogo?${params}`);
 }
 
