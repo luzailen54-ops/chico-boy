@@ -326,6 +326,8 @@ model CashSession {
   @@index([registerId, openedAt])
 }
 model PosSale {
+  correctionRoot InvoiceCorrectionRoot? @relation("InvoiceReplacement")
+  replacementRoots InvoiceCorrectionRoot[] @relation("InvoiceOriginal")
   creditCarriedAmount Decimal @default(0) @db.Decimal(14,2)
   creditDueDate DateTime? @db.Date
   creditCollections CreditCollection[]
@@ -362,6 +364,13 @@ model PosSale {
   createdAt DateTime @default(now())
   items PosSaleItem[]
   @@index([createdAt])
+}
+model InvoiceCorrectionRoot {
+  saleId String @id
+  sale PosSale @relation("InvoiceReplacement",fields:[saleId],references:[id],onDelete:Restrict)
+  originalId String
+  original PosSale @relation("InvoiceOriginal",fields:[originalId],references:[id],onDelete:Restrict)
+  @@index([originalId])
 }
 model CreditCollection {
   customerCreditId String?
@@ -492,6 +501,7 @@ model GoodsReceiptItem {
   quantity Int
   unitCost Decimal @db.Decimal(14, 4)
   total Decimal @db.Decimal(14, 2)
+  @@index([productId])
 }
 model JournalEntry {
   id String @id @default(uuid())
