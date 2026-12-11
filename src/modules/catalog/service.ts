@@ -9,13 +9,29 @@ import { randomUUID } from "node:crypto";
 export async function saveClassification(kind: "brand" | "category", input: unknown) {
   const actor = await requirePermission("catalog.manage", "catalog");
   const data = classificationSchema.parse(input); const { id, ...values } = data;
-  return db.$transaction(async tx => {
-    const record = kind === "brand"
-      ? id ? await tx.brand.update({ where: { id }, data: values }) : await tx.brand.create({ data: values })
-      : id ? await tx.category.update({ where: { id }, data: values }) : await tx.category.create({ data: values });
-    await tx.auditEvent.create({ data: { actorId: actor.id, action: id ? "catalog.update" : "catalog.create", entity: kind, entityId: record.id } });
-    return record;
-  });
+  const base=slugify(values.name)||(kind==="brand"?"marca":"categoria");
+  for(let attempt=0;;attempt++){
+    try{
+      return await db.$transaction(async tx => {
+        let slug=base;
+        if(!id){
+          const lock=`catalog:classification:${kind}:${base}`;
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))::text`;
+          const where={OR:[{slug:base},{slug:{startsWith:`${base}-`}}]};
+          const records=kind==="brand"?await tx.brand.findMany({where,select:{slug:true}}):await tx.category.findMany({where,select:{slug:true}});
+          const occupied=new Set(records.map(record=>record.slug));
+          for(let suffix=2;occupied.has(slug);suffix++)slug=`${base}-${suffix}`;
+        }
+        const record=kind==="brand"
+          ?id?await tx.brand.update({where:{id},data:values}):await tx.brand.create({data:{...values,slug}})
+          :id?await tx.category.update({where:{id},data:values}):await tx.category.create({data:{...values,slug}});
+        await tx.auditEvent.create({data:{actorId:actor.id,action:id?"catalog.update":"catalog.create",entity:kind,entityId:record.id}});
+        return record;
+      });
+    }catch(error){
+      if(id||attempt>=2||!(error instanceof Error)||!("code" in error)||error.code!=="P2002")throw error;
+    }
+  }
 }
 export class ProductConflict extends Error {}
 

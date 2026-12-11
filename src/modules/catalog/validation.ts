@@ -1,7 +1,7 @@
 import {markupSchema} from "@/modules/pos/price-floor";
 import { z } from "zod";
 import {percentSchema,moneySchema} from "@/modules/pos/pricing";
-export const classificationSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2).max(100), slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(120), active: z.boolean() });
+export const classificationSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2).max(100), active: z.boolean() });
 const productFields = z.object({
   id: z.string().optional(), sku: z.string().trim().toUpperCase().min(1).max(60),
   name: z.string().trim().min(2).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(180),

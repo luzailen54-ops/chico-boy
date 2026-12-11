@@ -12,8 +12,8 @@ function errorText(error: unknown) {
 export async function classificationAction(form: FormData) {
   const kind = form.get("kind"); if(kind !== "brand" && kind !== "category") return;
   let failure = "";
-  try { await saveClassification(kind, { id: form.get("id") || undefined, name: form.get("name"), slug: form.get("slug"), active: form.get("active") === "on" }); }
-  catch(error) { failure = errorText(error); }
+  try { await saveClassification(kind, { id: form.get("id") || undefined, name: form.get("name"), active: form.get("active") === "on" }); }
+  catch(error) { failure = error instanceof ZodError?"Escribe un nombre de 2 a 100 caracteres.":errorText(error); }
   revalidatePath("/catalogo"); revalidatePath("/admin/catalogo");
   redirect(`/admin/catalogo?${failure ? `error=${encodeURIComponent(failure)}` : "saved=1"}`);
 }
