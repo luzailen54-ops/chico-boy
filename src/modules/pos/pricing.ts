@@ -21,12 +21,13 @@ export function priceLine(product:PricingProduct,line:{quantity:number;priceMode
  if(kind!=="PERCENT"&&kind!=="AMOUNT")throw new PosError("Tipo de descuento inválido.");
  if(kind==="PERCENT"&&unitAmount>0||kind==="AMOUNT"&&percent>0)throw new PosError("Elige porcentaje o monto; no se acumulan ambos descuentos.");
  if(manual&&(percent>0||unitAmount>0))throw new PosError("Usa el precio manual autorizado sin añadir otro descuento.");
- const price=units(manual?line.manualPrice:wholesale?product.wholesalePrice:line.priceMode==="RETAIL2"?product.retailPrice2:product.promotionalPrice??product.price);
+ const tariff=units(manual?line.manualPrice:wholesale?product.wholesalePrice:line.priceMode==="RETAIL2"?product.retailPrice2:product.promotionalPrice??product.price);
+ const requested=final?units(moneySchema.parse(line.finalUnitPrice)):null;
+ if(requested!==null&&requested<=0)throw new PosError("El precio final debe ser mayor que cero.");
+ const price=Math.max(tariff,requested??tariff);
  const subtotal=price*line.quantity;amount(subtotal);
  const percentCap=units((wholesale?product.maxWholesaleDiscount:product.maxRetailDiscount)??"0"),amountCap=units((wholesale?product.maxWholesaleDiscountAmount:product.maxRetailDiscountAmount)??"0");
  const caps=[...(percentCap>0?[Number(BigInt(subtotal)*BigInt(percentCap)/10000n)]:[]),...(amountCap>0?[amountCap*line.quantity]:[])],limit=caps.length?Math.min(subtotal,...caps):0;
- const requested=final?units(moneySchema.parse(line.finalUnitPrice)):null;
- if(requested!==null&&(requested<=0||requested>price))throw new PosError("El precio final debe ser mayor que cero y no superar la tarifa seleccionada.");
  const effectiveUnitAmount=requested!==null?price-requested:unitAmount,effectiveKind=final?"AMOUNT":kind;
  const discount=effectiveKind==="AMOUNT"?effectiveUnitAmount*line.quantity:Number(BigInt(subtotal)*BigInt(percent)/10000n),total=subtotal-discount;
  amount(discount);

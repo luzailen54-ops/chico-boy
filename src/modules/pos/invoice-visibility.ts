@@ -1,0 +1,18 @@
+import type {Prisma} from "@/generated/client-commercial/client";
+import type {Principal} from "@/modules/identity/policy";
+
+export function invoiceVisibility(actor:Principal):Prisma.PosSaleWhereInput {
+  const scope=actor.permissions.includes("inventory.all")?{}:{session:{register:{locationId:{in:actor.locationIds}}}};
+  const canReadAll=actor.permissions.includes("sales.read")||actor.permissions.includes("sales.cancel");
+  return {OR:[
+    {...scope,...(canReadAll?{}:{createdById:actor.id})},
+    {correctionRoot:{original:{...scope,createdById:actor.id}}},
+  ]};
+}
+
+export function invoiceStatus(sale:{cancellation?:{kind:string}|null;correctionOfId?:string|null}){
+  if(sale.cancellation?.kind==="CORRECTION")return "Factura fue corregida";
+  if(sale.cancellation)return "Factura anulada";
+  if(sale.correctionOfId)return "Corregida vigente";
+  return "Vigente";
+}
