@@ -21,7 +21,7 @@ async function convert(form:FormData){
     message=result.reason;
   }catch(error){
     const q=new URLSearchParams({source,mode,error:error instanceof PosError||error instanceof AccessError?error.message:"No se pudo registrar. Revisa el almacén, el producto suelto, las cantidades y el precio."});
-    for(const name of ["key","targetId","locationId","packages","unitsPerPackage","salePrice","quantity","unitCost"]){
+    for(const name of ["key","locationId","packages","unitsPerPackage","salePrice","quantity","unitCost"]){
       const value=form.get(name);
       if(typeof value==="string")q.set(name,value.slice(0,80));
     }
@@ -32,16 +32,15 @@ async function convert(form:FormData){
 }
 
 export default async function BreakPackPage({searchParams}:{searchParams:Promise<{
-  source?:string;error?:string;saved?:string;key?:string;locationId?:string;targetId?:string;packages?:string;unitsPerPackage?:string;salePrice?:string;mode?:string;quantity?:string;unitCost?:string;
+  source?:string;error?:string;saved?:string;key?:string;locationId?:string;packages?:string;unitsPerPackage?:string;salePrice?:string;mode?:string;quantity?:string;unitCost?:string;
 }>}){
   const actor=await requirePermission("inventory.manage","inventory");
   const q=await searchParams;
   const loose=q.mode==="loose";
   if(!q.source&&!loose)redirect("/admin/inventario");
   const scope=actor.permissions.includes("inventory.all")?{}:{id:{in:actor.locationIds}};
-  const [source,target,choices,locations]=await Promise.all([
-    q.source?db.product.findFirst({where:{id:q.source,active:true,currency:"DOP"},select:{id:true,name:true,sku:true}}):null,
-    q.targetId?db.product.findFirst({where:{id:q.targetId,active:true},select:{id:true,name:true,sku:true}}):null,
+  const [source,choices,locations]=await Promise.all([
+    q.source?db.product.findFirst({where:{id:q.source,active:true,currency:"DOP",detailedFromId:null},select:{id:true,name:true,sku:true,detailedProduct:{select:{name:true,sku:true,price:true}}}}):null,
     !loose&&q.source?db.stockBalance.findMany({where:{productId:q.source,onHand:{gt:0},location:{active:true,...scope}},include:{location:true},orderBy:{location:{name:"asc"}}}):[],
     loose?db.location.findMany({where:{active:true,...scope},orderBy:{name:"asc"}}):[],
   ]);
@@ -57,18 +56,17 @@ export default async function BreakPackPage({searchParams}:{searchParams:Promise
     {q.saved&&<p role="status" className="my-3 text-emerald-700">Operación registrada. {q.saved}</p>}
     {loose?<form action={convert} className="my-5 grid max-w-4xl gap-4 rounded-xl border p-5 md:grid-cols-2">
       <input type="hidden" name="operation" value="loose"/>
-      <input type="hidden" name="sourceId" value={q.source??""}/>
       <input type="hidden" name="key" value={z.uuid().safeParse(q.key).success?q.key:randomUUID()}/>
       <label>Almacén<select name="locationId" className={field} defaultValue={q.locationId} required>
         {locations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}
       </select></label>
-      <div>Producto suelto<SearchSelect name="targetId" type="inventory-products" label="producto suelto" initial={target?[{id:target.id,name:`${target.name} · ${target.sku}`}]:[]} value={target?.id} required/>
-        {actor.permissions.includes("catalog.manage")&&<Link className="text-sm text-teal-700" href="/admin/catalogo?productForm=1">Crear el producto suelto en Catálogo</Link>}
+      <div>Producto entero<SearchSelect name="sourceId" type="inventory-products" label="producto entero" initial={source?[{id:source.id,name:`${source.name} · ${source.sku}`}]:[]} value={source?.id} required/>
+        <p className="text-sm text-slate-600">Las unidades se registran en la ficha Detallado del producto elegido.</p>
       </div>
       <label>Unidades sueltas que tienes<input name="quantity" type="number" min={1} max={1_000_000} step={1} defaultValue={q.quantity} className={field} required/></label>
       <label>Costo por unidad (RD$)<input name="unitCost" type="number" min="0" step="0.0001" defaultValue={q.unitCost} className={field} required/></label>
       {(actor.permissions.includes("catalog.manage")||actor.permissions.includes("pricing.manage"))&&<label>Precio de venta por unidad (RD$)
-        <input name="salePrice" type="number" min="0.01" step="0.01" defaultValue={q.salePrice} className={field} placeholder="Conservar el precio actual"/>
+        <input name="salePrice" type="number" min="0.01" step="0.01" defaultValue={q.salePrice} className={field} placeholder="Necesario si es su primera entrada"/>
       </label>}
       <label className="md:col-span-2"><input type="checkbox" name="confirmed" required/> Confirmo que estas unidades todavía no están registradas en inventario.</label>
       <button disabled={!locations.length} className="justify-self-start rounded-lg bg-teal-700 px-4 py-3 font-bold text-white disabled:opacity-50">Agregar unidades sueltas</button>
@@ -78,13 +76,11 @@ export default async function BreakPackPage({searchParams}:{searchParams:Promise
       <label>Almacén<select name="locationId" className={field} defaultValue={q.locationId} required>
         {balances.map(row=><option key={row.locationId} value={row.locationId}>{row.location.name} · {row.onHand-row.reserved} libres · {row.averageCost===null?"Costo pendiente":`RD$ ${row.averageCost.toFixed(4)} por paquete`}</option>)}
       </select></label>
-      <div>Producto de unidades sueltas<SearchSelect name="targetId" type="inventory-products" label="producto suelto" initial={target?[{id:target.id,name:`${target.name} · ${target.sku}`}]:[]} value={target?.id} required/>
-        {actor.permissions.includes("catalog.manage")&&<Link className="text-sm text-teal-700" href="/admin/catalogo?productForm=1">Crear el producto suelto en Catálogo</Link>}
-      </div>
+      <p className="self-center">Producto suelto: <strong>{source.detailedProduct?.name??`${source.name} Detallado`}</strong></p>
       <label>Paquetes que vas a abrir<input name="packages" type="number" min={1} max={1_000_000} step={1} defaultValue={q.packages??"1"} className={field} required/></label>
       <label>Unidades que trae cada paquete<input name="unitsPerPackage" type="number" min={1} max={1_000_000} step={1} defaultValue={q.unitsPerPackage} className={field} required/></label>
       {(actor.permissions.includes("catalog.manage")||actor.permissions.includes("pricing.manage"))&&<label>Precio de venta por unidad (RD$)
-        <input name="salePrice" type="number" min="0.01" step="0.01" defaultValue={q.salePrice} className={field} placeholder="Conservar el precio actual"/>
+        <input name="salePrice" type="number" min="0.01" step="0.01" defaultValue={q.salePrice} className={field} placeholder={source.detailedProduct?"Conservar el precio actual":"Necesario para crear Detallado"} required={!source.detailedProduct}/>
         <small className="mt-1 block text-slate-600">Actualiza el precio general del producto suelto. Si tiene una promoción vigente, se sigue aplicando.</small>
       </label>}
       <p className="text-sm text-slate-600 md:col-span-2">El sistema descuenta los paquetes y agrega las unidades sueltas al mismo almacén con su parte del costo.</p>
