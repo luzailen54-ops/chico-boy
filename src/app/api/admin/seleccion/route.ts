@@ -28,6 +28,13 @@ export async function GET(request:Request){
    const lastCosts=receipt?await lastReceiptCosts(actor,products.map(product=>product.id)):null;
    return Response.json({items:products.map(p=>({id:p.id,sku:p.sku,name:p.name,purchaseCost:receipt?(lastCosts?.get(p.id)??p.purchaseCost?.toFixed(4)):undefined,retailPrice2:p.retailPrice2?.toFixed(2),minimumPrice:!receipt&&p.balances[0]?.averageCost!=null?minimumSalePrice(p.balances[0].averageCost,company.minimumMarkupPercent,p.minMarkupPercent).price:null,price:(p.promotionalPrice??p.price).toFixed(2),wholesalePrice:p.wholesalePrice?.toFixed(2),maxRetailDiscount:p.maxRetailDiscount?.toFixed(2),maxWholesaleDiscount:p.maxWholesaleDiscount?.toFixed(2),maxRetailDiscountAmount:p.maxRetailDiscountAmount?.toFixed(2),maxWholesaleDiscountAmount:p.maxWholesaleDiscountAmount?.toFixed(2),allowManualPrice:p.allowManualPrice,category:p.category.name,image:p.images[0]?`/api/media/${p.images[0].assetId}`:undefined,available:p.balances.reduce((n,b)=>n+b.onHand-b.reserved,0)})),total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
   }
+  if(type==="inventory-products"){
+   await requirePermission("inventory.manage","inventory");
+   const where={active:true,currency:"DOP",...(text?{OR:[{sku:search},{name:search}]}:{})};
+   const total=await db.product.count({where}),window=pageWindow(total,requested);
+   const products=await db.product.findMany({where,select:{id:true,name:true,sku:true},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
+   return Response.json({items:products.map(product=>({id:product.id,name:`${product.name} · ${product.sku}`})),total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
+  }
   if(type==="customers"){
    await requirePermission("sales.use","sales");const where={active:true,...(text?{OR:[{name:search},{phone:search},{email:search}]}:{})},total=await db.customer.count({where}),window=pageWindow(total,requested),items=await db.customer.findMany({where,select:{id:true,name:true,wholesale:true},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
    return Response.json({items,total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
