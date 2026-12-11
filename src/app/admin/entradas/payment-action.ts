@@ -5,19 +5,17 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
 import { PosError } from "@/modules/pos/domain";
-import { payGoodsReceipt } from "@/modules/pos/operations";
+import { payGoodsReceiptBatch } from "@/modules/pos/operations";
 
-export async function supplierPaymentAction(form: FormData) {
-  let result: URLSearchParams;
+export async function supplierPaymentAction(_state:{error:string},form: FormData) {
   try {
     const actor = await requirePermission("accounting.read", "accounting");
-    await payGoodsReceipt(db, actor, Object.fromEntries(form));
-    result = new URLSearchParams({saved:"1"});
+    await payGoodsReceiptBatch(db, actor, {...Object.fromEntries(form),paymentParts:JSON.parse(String(form.get("paymentParts")??"[]"))});
     revalidatePath("/admin/entradas");
     revalidatePath("/admin/contabilidad");
     revalidatePath("/admin/pos");
   } catch (error) {
-    result = new URLSearchParams({error:error instanceof PosError ? error.message : "No se pudo registrar el pago."});
+    return {error:error instanceof PosError?error.message:"No se pudo registrar el pago. Revisa los importes y las cuentas."};
   }
-  redirect(`/admin/entradas?${result}`);
+  redirect("/admin/entradas?saved=1&pending=1#entradas-registradas");
 }

@@ -5,7 +5,7 @@ import {assertMinimumSale,reviewedMinimum} from "./price-floor";
 import type { PrismaClient, Prisma } from "@/generated/client-commercial/client";
 import { randomUUID } from "node:crypto";
 import { assertAccess, CASH_OPENING_PERMISSION, type Principal } from "@/modules/identity/policy";
-import { PosError, units, amount, averageCost, extendedCost, saleSchema, receiptSchema, saleRevenue, supplierPaymentSchema } from "./domain";
+import { PosError, units, amount, averageCost, extendedCost, saleSchema, receiptSchema, saleRevenue, supplierPaymentSchema, supplierBatchSchema, money } from "./domain";
 import {paymentPlan} from "./payments";
 import {priceLine,productPricingSchema} from "./pricing";
 import {pricingContext,validateApproval} from "./approvals";
@@ -309,11 +309,11 @@ async function postSupplierPayment(tx: Tx, actor: Principal, receipt: {id:string
   if (payment.sessionId && await cashExpected(tx,payment.sessionId) < payment.cents) {
     throw new PosError("El efectivo disponible en caja es insuficiente para este pago.");
   }
-  if (payment.treasuryAccountId && await treasuryBalance(tx,payment.treasuryAccountId) < payment.cents) {
-    throw new PosError("La cuenta de origen no tiene saldo suficiente.");
-  }
   if(payment.treasuryAccountId){
-    const {pettyLimit}=await tx.treasuryAccount.findUniqueOrThrow({where:{id:payment.treasuryAccountId},select:{pettyLimit:true}});
+    const account=await tx.treasuryAccount.findUniqueOrThrow({where:{id:payment.treasuryAccountId},select:{pettyLimit:true,name:true}});
+    const available=await treasuryBalance(tx,payment.treasuryAccountId);
+    if(available<payment.cents)throw new PosError(`${account.name} tiene ${money(amount(available))} disponibles y el pago requiere ${money(amount(payment.cents))}.`);
+    const {pettyLimit}=account;
     if(pettyLimit!==null&&payment.cents>units(pettyLimit))throw new PosError("El pago supera el límite por operación de esta caja chica.");
   }
   const row = await tx.supplierPayment.create({data:{
@@ -325,6 +325,47 @@ async function postSupplierPayment(tx: Tx, actor: Principal, receipt: {id:string
     {account:payment.treasuryAccountId?treasuryLedgerAccount(payment.treasuryAccountId):"1101",debit:0,credit:payment.cents},
   ]);
   await tx.auditEvent.create({data:{actorId:actor.id,action:"inventory.receipt.pay",entity:"SupplierPayment",entityId:row.id}});
+}
+
+type SupplierPart=ReturnType<typeof supplierBatchSchema.parse>["paymentParts"][number];
+
+async function prepareSupplierParts(tx:Tx,actor:Principal,locationId:string,key:string,input:SupplierPart[]){
+  const rows=input.map((part,index)=>({...part,cents:units(part.amount),key:`${key}:part:${index+1}`}));
+  rows.sort((a,b)=>(a.treasuryAccountId??"").localeCompare(b.treasuryAccountId??""));
+  const prepared=[];
+  for(const row of rows){
+    const source=await supplierPaymentSource(tx,actor,locationId,row.method,row.treasuryAccountId);
+    if(source.sessionId&&row.reference.length<5)throw new PosError("Indica el motivo para pagar desde la caja de venta.");
+    if(row.cents<=0)throw new PosError("Cada importe debe ser mayor que cero.");
+    prepared.push({...row,...source});
+  }
+  return prepared;
+}
+
+export async function payGoodsReceiptBatch(db:PrismaClient,actor:Principal,input:unknown){
+  const data=supplierBatchSchema.parse(input);
+  await db.$transaction(async tx=>{
+    await keyLock(tx,`supplier-payment:${data.key}`);
+    await tx.$queryRaw`SELECT id FROM "GoodsReceipt" WHERE id=${data.receiptId} FOR UPDATE`;
+    const receipt=await tx.goodsReceipt.findUnique({where:{id:data.receiptId}});
+    if(!receipt)throw new PosError("Entrada no encontrada.");
+    await allowed(tx,actor,"inventory.manage","inventory",receipt.locationId);
+    await allowed(tx,actor,"accounting.read","accounting",receipt.locationId);
+    const existing=await tx.supplierPayment.findMany({where:{key:{startsWith:`${data.key}:part:`}}});
+    if(existing.length){
+      if(existing.length!==data.paymentParts.length||data.paymentParts.some((part,index)=>!existing.some(row=>
+        row.key===`${data.key}:part:${index+1}`&&row.receiptId===receipt.id&&row.createdById===actor.id&&
+        row.method===part.method&&row.treasuryAccountId===(part.treasuryAccountId??null)&&row.reference===part.reference&&units(row.amount)===units(part.amount)
+      )))throw new PosError("Referencia de pago no válida.");
+      return;
+    }
+    const paid=await tx.supplierPayment.aggregate({where:{receiptId:receipt.id},_sum:{amount:true}});
+    if(data.paymentParts.reduce((sum,part)=>sum+units(part.amount),0)>units(receipt.total)-units(paid._sum.amount??0)){
+      throw new PosError("Los pagos superan el saldo pendiente de la entrada.");
+    }
+    const parts=await prepareSupplierParts(tx,actor,receipt.locationId,data.key,data.paymentParts);
+    for(const part of parts)await postSupplierPayment(tx,actor,receipt,part);
+  });
 }
 
 export async function payGoodsReceipt(db: PrismaClient, actor: Principal, input: unknown) {
@@ -363,12 +404,14 @@ export async function receiveGoods(db: PrismaClient, actor: Principal, input: un
     const duplicate = await tx.goodsReceipt.findFirst({ where: { locationId: data.locationId, supplier: { equals: data.supplier, mode: "insensitive" }, reference: { equals: data.reference, mode: "insensitive" } } });
     if (duplicate) throw new PosError("Ya existe una entrada de ese proveedor con la misma referencia en esta ubicación.");
     const method=data.paymentTerms==="IMMEDIATE"?data.supplierMethod:undefined;
-    if(data.paymentTerms==="IMMEDIATE"){
+    const mixed=data.paymentParts;
+    if(data.paymentTerms==="IMMEDIATE"||mixed){
       await allowed(tx,actor,"accounting.read","accounting",data.locationId);
-      if(!method)throw new PosError("Selecciona el medio de pago de la compra de contado.");
+      if(data.paymentTerms==="IMMEDIATE"&&!method&&!mixed)throw new PosError("Selecciona el medio de pago de la compra de contado.");
     }
     const source=method?await supplierPaymentSource(tx,actor,data.locationId,method,data.treasuryAccountId):null;
     if(source?.sessionId&&data.supplierReference.length<5)throw new PosError("Indica el motivo para pagar desde la caja de venta.");
+    const parts=mixed?await prepareSupplierParts(tx,actor,data.locationId,data.key,mixed):[];
     const items = [];
     let inventoryDelta = 0;
     for (const line of [...data.items].sort((a,b)=>a.productId.localeCompare(b.productId))) {
@@ -385,11 +428,15 @@ export async function receiveGoods(db: PrismaClient, actor: Principal, input: un
       items.push({ productId: product.id, sku: product.sku, name: product.name, quantity: line.quantity, unitCost: amount(cost,4), total: amount(extendedCost(cost,line.quantity)) });
     }
     const total = items.reduce((n,i)=>n+units(i.total),0);
+    const paidNow=parts.reduce((sum,part)=>sum+part.cents,0);
+    if(paidNow>total)throw new PosError("Los pagos superan el total de la entrada.");
+    if(parts.length&&data.paymentTerms==="IMMEDIATE"&&paidNow!==total)throw new PosError("El pago de contado debe cubrir el total. Ajusta los importes o guarda la entrada pendiente de pago.");
     const receipt = await tx.goodsReceipt.create({ data: { key: data.key, supplier: data.supplier, reference: data.reference, locationId: data.locationId, createdById: actor.id, total: amount(total), paymentTerms:data.paymentTerms, dueDate:!method&&data.dueDate?new Date(data.dueDate):null, items: { create: items } } });
     await tx.inventoryDocument.create({ data: { idempotencyKey: `receipt:${receipt.id}`, type: "PURCHASE", status: "POSTED", createdById: actor.id, reason: `Entrada #${receipt.number}: ${data.supplier}`, reference: receipt.id, postedAt: new Date(), movements: { create: items.map(i=>({ productId:i.productId, locationId:data.locationId, quantity:i.quantity })) } } });
     await journal(tx,actor,`receipt:${receipt.id}`,`Entrada #${receipt.number} · ${data.reference}`, [{account:"1201",debit:Math.max(0,inventoryDelta),credit:Math.max(0,-inventoryDelta)},{account:"2101",debit:0,credit:total},{account:"5102",debit:Math.max(0,total-inventoryDelta),credit:Math.max(0,inventoryDelta-total)}]);
     await tx.auditEvent.create({ data: { actorId:actor.id,action:"inventory.receipt",entity:"GoodsReceipt",entityId:receipt.id } });
     if(method&&source)await postSupplierPayment(tx,actor,receipt,{key:data.key,method,reference:data.supplierReference,cents:total,...source});
+    for(const part of parts)await postSupplierPayment(tx,actor,receipt,part);
     return receipt;
   }, {timeout:30000});
 }
