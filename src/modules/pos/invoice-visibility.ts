@@ -2,8 +2,10 @@ import type {Prisma} from "@/generated/client-commercial/client";
 import type {Principal} from "@/modules/identity/policy";
 
 export function invoiceVisibility(actor:Principal):Prisma.PosSaleWhereInput {
-  const scope=actor.permissions.includes("inventory.all")?{}:{session:{register:{locationId:{in:actor.locationIds}}}};
+  const allLocations=actor.permissions.includes("inventory.all");
   const canReadAll=actor.permissions.includes("sales.read")||actor.permissions.includes("sales.cancel");
+  if(allLocations&&canReadAll)return {};
+  const scope=allLocations?{}:{session:{register:{locationId:{in:actor.locationIds}}}};
   return {OR:[
     {...scope,...(canReadAll?{}:{createdById:actor.id})},
     {correctionRoot:{original:{...scope,createdById:actor.id}}},

@@ -49,6 +49,10 @@ export function saleRevenue(total:number, services:{shippingAmount?:unknown;repa
 export const saleSchema = z.object({ correctionOfId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),key: z.uuid(), sessionId: z.uuid(), customerName: z.string().trim().max(150), customerId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),approvalId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()), discount: z.string(), payments:z.array(z.object({method:z.enum(["CASH","CARD","TRANSFER"]),amount:z.string(),bankId:z.preprocess(v=>v===""?undefined:v,z.uuid().optional()),reference:z.string().max(100).optional()})).min(1).max(10).optional(),paymentMethod: z.enum(["CASH", "CARD", "TRANSFER","MIXED"]), tendered: z.string(), items: distinctItemsSchema, shippingAmount:serviceAmountSchema, repairAmount:serviceAmountSchema }).refine(sale=>sale.items.length>0||Number(sale.shippingAmount)>0||Number(sale.repairAmount)>0,"Agrega al menos un producto o un servicio con importe.");
 const supplierMethod = z.enum(["CASH", "CARD", "TRANSFER"]);
 const supplierReference = z.string().trim().max(150).default("");
+const supplierPayments = z.array(z.object({
+  method:supplierMethod, amount:z.string(), reference:supplierReference,
+  treasuryAccountId:z.preprocess(value=>value===""?undefined:value,z.uuid().optional()),
+})).min(1).max(10);
 export const receiptSchema = z.object({
   key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150),
   reference: z.string().trim().min(1).max(150), items: itemsSchema,
@@ -57,7 +61,9 @@ export const receiptSchema = z.object({
   supplierMethod: supplierMethod.optional(),
   supplierReference,
   treasuryAccountId: z.preprocess(value => value === "" ? undefined : value, z.uuid().optional()),
+  paymentParts:supplierPayments.optional(),
 });
+export const supplierBatchSchema=z.object({key:z.uuid(),receiptId:z.uuid(),paymentParts:supplierPayments});
 export const supplierPaymentSchema = z.object({
   key: z.uuid(), receiptId: z.uuid(), method: supplierMethod,
   amount: z.string(), reference: supplierReference,

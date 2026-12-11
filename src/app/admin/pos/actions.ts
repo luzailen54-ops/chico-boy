@@ -61,10 +61,12 @@ export async function saleAction(form:FormData) {
   refresh();redirect(`/admin/pos/ventas/${id}`);
 }
 export async function receiptAction(form:FormData) {
-  let error="";
-  const key=String(form.get("key")??"");
-  try{const actor=await requirePermission("inventory.manage","inventory");await receiveGoods(db,actor,{...Object.fromEntries(form),items:JSON.parse(String(form.get("items")))});}catch(e){error=message(e);}
-  refresh();redirect(`/admin/entradas?${error?`error=${encodeURIComponent(error)}&retry=${encodeURIComponent(key)}`:"saved=1"}`);
+  try{
+    const actor=await requirePermission("inventory.manage","inventory");
+    await receiveGoods(db,actor,{...Object.fromEntries(form),items:JSON.parse(String(form.get("items"))),
+      paymentParts:form.get("paymentParts")?JSON.parse(String(form.get("paymentParts"))):undefined});
+  }catch(e){return {error:message(e)};}
+  refresh();redirect("/admin/entradas?saved=1");
 }
 export async function costAction(form:FormData) {
   let error="";
