@@ -1,11 +1,34 @@
-import type {PrismaClient} from "@/generated/client-commercial/client";
+import type {Prisma,PrismaClient} from "@/generated/client-commercial/client";
 import {assertAccess,type Principal} from "@/modules/identity/policy";
 import {z} from "zod";
 import {amount,averageCost,extendedCost,PosError,units} from "./domain";
+import {slugify} from "@/modules/imports/mapping";
+
+async function detailedProduct(tx:Prisma.TransactionClient,actor:Principal,sourceId:string,price:number|null){
+  const source=await tx.product.findFirst({where:{id:sourceId,active:true,currency:"DOP",detailedFromId:null}});
+  if(!source)throw new PosError("Selecciona el producto entero del que salieron las unidades.");
+  const where={detailedFromId:source.id};
+  const existing=await tx.product.findUnique({where});
+  if(existing)return existing;
+  assertAccess(actor,"catalog.manage",{moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"catalog"}}))?.enabled??false});
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('catalog:product-identity',0))::text`;
+  const concurrent=await tx.product.findUnique({where});
+  if(concurrent)return concurrent;
+  if(price===null)throw new PosError("Indica el precio de venta por unidad para crear la ficha Detallado.");
+  const name=`${source.name.slice(0,148).trimEnd()} Detallado`;
+  const skuBase=`${source.sku.slice(0,45)}-DET`,slugBase=slugify(name)||slugify(skuBase)||"producto-detallado";
+  let sku=skuBase,slug=slugBase;
+  for(let n=2;await tx.product.findFirst({where:{OR:[{sku},{slug}]},select:{id:true}});n++){
+    sku=`${skuBase}-${n}`;slug=`${slugBase}-${n}`;
+  }
+  const [collision]=await tx.$queryRaw<{found:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Product" WHERE catalog_product_name_key(name)=catalog_product_name_key(${name})) AS found`;
+  if(collision.found)throw new PosError("Ya existe una ficha con ese nombre sin vincular. Revisa el producto en Catálogo antes de duplicarlo.");
+  return tx.product.create({data:{name,sku,slug,brandId:source.brandId,categoryId:source.categoryId,price:amount(price),visible:false,detailedFromId:source.id}});
+}
 
 export async function registerLooseStock(db:PrismaClient,actor:Principal,input:unknown){
   const data=z.object({
-    key:z.uuid(),targetId:z.string().min(1),locationId:z.string().min(1),
+    key:z.uuid(),sourceId:z.string().min(1),locationId:z.string().min(1),
     quantity:z.coerce.number().int().min(1).max(1_000_000),
     unitCost:z.string().trim().regex(/^\d{1,10}(\.\d{1,4})?$/),
     salePrice:z.preprocess(value=>value===""?undefined:value,z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/).optional()),
@@ -15,7 +38,7 @@ export async function registerLooseStock(db:PrismaClient,actor:Principal,input:u
   const cents=units(data.unitCost,4),price=data.salePrice===undefined?null:units(data.salePrice);
   if(price!==null&&price<=0)throw new PosError("El precio de venta debe ser mayor que cero.");
   const key=`loose-opening:${data.key}`;
-  const reference=JSON.stringify([data.locationId,data.targetId,data.quantity,cents,price]);
+  const reference=JSON.stringify([data.locationId,data.sourceId,data.quantity,cents,price]);
   return db.$transaction(async tx=>{
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`;
     const previous=await tx.inventoryDocument.findUnique({where:{idempotencyKey:key}});
@@ -24,13 +47,14 @@ export async function registerLooseStock(db:PrismaClient,actor:Principal,input:u
       return previous;
     }
     if(!await tx.location.findFirst({where:{id:data.locationId,active:true}}))throw new PosError("Selecciona un almacén activo.");
+    const detail=await detailedProduct(tx,actor,data.sourceId,price);
     if(price!==null){
       assertAccess(actor,actor.permissions.includes("catalog.manage")?"catalog.manage":"pricing.manage",{
         moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"catalog"}}))?.enabled??false,
       });
-      await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${data.targetId} FOR UPDATE`;
-    }else await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${data.targetId} FOR SHARE`;
-    const product=await tx.product.findFirst({where:{id:data.targetId,active:true,currency:"DOP"}});
+      await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${detail.id} FOR UPDATE`;
+    }else await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${detail.id} FOR SHARE`;
+    const product=await tx.product.findFirst({where:{id:detail.id,active:true,currency:"DOP"}});
     if(!product)throw new PosError("Selecciona un producto suelto activo.");
     if(price!==null&&product.promotionalPrice!==null&&price<units(product.promotionalPrice)){
       throw new PosError("El nuevo precio queda por debajo de la promoción. Ajusta la promoción en Catálogo.");
@@ -69,19 +93,18 @@ export async function registerLooseStock(db:PrismaClient,actor:Principal,input:u
 
 export async function breakPack(db:PrismaClient,actor:Principal,input:unknown) {
   const data=z.object({
-    key:z.uuid(),sourceId:z.string().min(1),targetId:z.string().min(1),locationId:z.string().min(1),
+    key:z.uuid(),sourceId:z.string().min(1),locationId:z.string().min(1),
     packages:z.coerce.number().int().min(1).max(1_000_000),
     unitsPerPackage:z.coerce.number().int().min(1).max(1_000_000),
     salePrice:z.preprocess(value=>value===""?undefined:value,z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/).optional()),
   }).parse(input);
   assertAccess(actor,"inventory.manage",{locationId:data.locationId});
   const incoming=data.packages*data.unitsPerPackage;
-  if(data.sourceId===data.targetId)throw new PosError("Selecciona un producto distinto para las unidades sueltas.");
   if(incoming>1_000_000)throw new PosError("Registra un máximo de 1,000,000 de unidades por operación.");
   const key=`break-pack:${data.key}`;
   const price=data.salePrice===undefined?null:units(data.salePrice);
   if(price!==null&&price<=0)throw new PosError("El precio de venta debe ser mayor que cero.");
-  const reference=JSON.stringify([data.locationId,data.sourceId,data.targetId,data.packages,data.unitsPerPackage,...(price===null?[]:[price])]);
+  const reference=JSON.stringify([data.locationId,data.sourceId,data.packages,data.unitsPerPackage,...(price===null?[]:[price])]);
   return db.$transaction(async tx=>{
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`;
     const previous=await tx.inventoryDocument.findUnique({where:{idempotencyKey:key}});
@@ -93,13 +116,14 @@ export async function breakPack(db:PrismaClient,actor:Principal,input:unknown) {
     if(price!==null)assertAccess(actor,actor.permissions.includes("catalog.manage")?"catalog.manage":"pricing.manage",{
       moduleEnabled:(await tx.moduleSetting.findUnique({where:{key:"catalog"}}))?.enabled??false,
     });
-    const productIds=[data.sourceId,data.targetId].sort();
+    const detail=await detailedProduct(tx,actor,data.sourceId,price);
+    const productIds=[data.sourceId,detail.id].sort();
     for(const id of productIds){
-      if(price!==null&&id===data.targetId)await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id} FOR UPDATE`;
+      if(price!==null&&id===detail.id)await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id} FOR UPDATE`;
       else await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id} FOR SHARE`;
     }
     const products=await tx.product.findMany({where:{id:{in:productIds},active:true,currency:"DOP"}});
-    const source=products.find(product=>product.id===data.sourceId),target=products.find(product=>product.id===data.targetId);
+    const source=products.find(product=>product.id===data.sourceId),target=products.find(product=>product.id===detail.id);
     if(!source||!target)throw new PosError("Selecciona dos productos activos.");
     if(price!==null&&target.promotionalPrice!==null&&price<units(target.promotionalPrice)){
       throw new PosError("El nuevo precio general queda por debajo de la promoción. Ajusta la promoción en la ficha del producto suelto.");

@@ -133,6 +133,9 @@ model Category {
   products Product[]
 }
 model Product {
+  detailedFromId String? @unique
+  detailedFrom Product? @relation("ProductDetails",fields:[detailedFromId],references:[id],onDelete:Restrict)
+  detailedProduct Product? @relation("ProductDetails")
   purchaseCost     Decimal? @db.Decimal(14,4)
   maxRetailDiscountAmount Decimal? @db.Decimal(14,2)
   maxWholesaleDiscountAmount Decimal? @db.Decimal(14,2)

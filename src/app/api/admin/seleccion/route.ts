@@ -30,7 +30,7 @@ export async function GET(request:Request){
   }
   if(type==="inventory-products"){
    await requirePermission("inventory.manage","inventory");
-   const where={active:true,currency:"DOP",...(text?{OR:[{sku:search},{name:search}]}:{})};
+   const where={active:true,currency:"DOP",detailedFromId:null,...(text?{OR:[{sku:search},{name:search}]}:{})};
    const total=await db.product.count({where}),window=pageWindow(total,requested);
    const products=await db.product.findMany({where,select:{id:true,name:true,sku:true},orderBy:[{name:"asc"},{id:"asc"}],skip:window.skip,take:window.take});
    return Response.json({items:products.map(product=>({id:product.id,name:`${product.name} · ${product.sku}`})),total,page:window.page,pages:window.pages},{headers:{"Cache-Control":"no-store"}});
