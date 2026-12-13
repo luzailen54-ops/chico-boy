@@ -11,11 +11,17 @@ function errorText(error: unknown) {
 }
 export async function classificationAction(form: FormData) {
   const kind = form.get("kind"); if(kind !== "brand" && kind !== "category") return;
-  let failure = "";
-  try { await saveClassification(kind, { id: form.get("id") || undefined, name: form.get("name"), active: form.get("active") === "on" }); }
-  catch(error) { failure = error instanceof ZodError?"Escribe un nombre de 2 a 100 caracteres.":errorText(error); }
+  let savedId:string;
+  try {
+    const record=await saveClassification(kind, { id: form.get("id") || undefined, name: form.get("name"), active: form.get("active") === "on" });
+    savedId=record.id;
+  } catch(error) {
+    const failure=error instanceof ZodError?"Escribe un nombre de 2 a 100 caracteres.":errorText(error);
+    redirect(`/admin/catalogo?error=${encodeURIComponent(failure)}`);
+  }
   revalidatePath("/catalogo"); revalidatePath("/admin/catalogo");
-  redirect(`/admin/catalogo?${failure ? `error=${encodeURIComponent(failure)}` : "saved=1"}`);
+  revalidatePath("/admin/clasificaciones");
+  redirect(`/admin/clasificaciones?${new URLSearchParams({kind,saved:savedId})}`);
 }
 export async function productAction(form: FormData) {
   let failure = "";
