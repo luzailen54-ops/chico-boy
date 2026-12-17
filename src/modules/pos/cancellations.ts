@@ -19,9 +19,7 @@ async function lockContext(tx:Tx,actor:Principal,data:Input,correction=false){
  const sale=await tx.posSale.findUnique({where:{id:data.saleId},include:{items:true,payments:true,cancellation:{include:{refunds:true}},session:{include:{register:true}}}});
  if(!sale)throw new PosError("Factura no encontrada.");
  const credit=sale.paymentMethod==="CREDIT";
- const creditVoid=credit&&!correction;
- if(creditVoid&&session.id!==sale.sessionId)throw new PosError("La anulación debe vincularse a la sesión de la factura original.");
- if(!credit&&!correction&&session.openedById!==actor.id)throw new PosError("Abre tu propia caja para registrar la devolución.");
+ if(!correction&&session.id!==sale.sessionId)throw new PosError("La anulación debe vincularse a la sesión de la factura original.");
  assertAccess(actor,"sales.cancel",{locationId:sale.session.register.locationId});
  if(sale.session.register.branchId!==session.register.branchId)throw new PosError("La devolución debe registrarse en una caja de la misma sucursal de la factura.");
  if(correction&&session.openedById!==actor.id&&sale.session.register.locationId!==session.register.locationId){
@@ -29,12 +27,12 @@ async function lockContext(tx:Tx,actor:Principal,data:Input,correction=false){
  }
  const collected=credit?units(sale.creditCarriedAmount)+units((await tx.creditCollection.aggregate({where:{saleId:sale.id},_sum:{amount:true}}))._sum.amount??0):0;
  if(sale.cancellation){const c=sale.cancellation;if(c.key===data.key&&c.createdById===actor.id&&c.reason===data.reason&&c.sessionId===data.sessionId&&c.restock===data.restock&&c.refunds.length===data.refunds.length&&c.refunds.every(r=>data.refunds.some(v=>v.paymentId===r.paymentId&&v.reference===r.reference)))return {sale,session,previous:c,collected};throw new PosError("Esta factura ya está anulada o corregida. Consulta su comprobante.");}
- if(!creditVoid&&(session.closedAt||!session.register.active||!await tx.location.findFirst({where:{id:session.register.locationId,active:true}})))throw new PosError("Selecciona una caja activa para registrar el movimiento.");
+ if(correction&&(session.closedAt||!session.register.active||!await tx.location.findFirst({where:{id:session.register.locationId,active:true}})))throw new PosError("Selecciona una caja activa para registrar el movimiento.");
  if(data.refunds.length!==sale.payments.length||new Set(data.refunds.map(r=>r.paymentId)).size!==data.refunds.length||sale.payments.some(p=>!data.refunds.some(r=>r.paymentId===p.id)))throw new PosError("La devolución debe incluir todos los pagos originales.");
  for(const p of sale.payments)if(p.method!=="CASH"&&!data.refunds.find(r=>r.paymentId===p.id)?.reference)throw new PosError("Indica la referencia del reverso de cada tarjeta o transferencia. El sistema registra la devolución; no ejecuta operaciones bancarias.");
  return {sale,session,previous:null,collected};
 }
-async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awaited<ReturnType<typeof lockContext>>,kind:"VOID"|"CORRECTION"){
+async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awaited<ReturnType<typeof lockContext>>,kind:"VOID"|"CORRECTION",cashRefundAccountId?:string){
  if(context.previous)return context.previous;
  const {sale}=context,items=[];let delta=0;
  for(const item of [...sale.items].sort((a,b)=>a.productId.localeCompare(b.productId))){
@@ -50,14 +48,14 @@ async function cancelInTransaction(tx:Tx,actor:Principal,data:Input,context:Awai
  if(data.restock&&sale.items.length){const original=await tx.inventoryDocument.findUniqueOrThrow({where:{idempotencyKey:"sale:"+sale.id}});await tx.inventoryDocument.create({data:{idempotencyKey:"cancel:"+cancellation.id,type:"REVERSAL",status:"POSTED",reason:`Anulación #${cancellation.number} de factura #${sale.number}`,reference:sale.id,reversalOfId:original.id,createdById:actor.id,postedAt:new Date(),movements:{create:sale.items.map(i=>({productId:i.productId,locationId:sale.session.register.locationId,quantity:i.quantity}))}}});}
  const cost=units(sale.costTotal),difference=cost-delta,lines=[
   ...saleRevenue(units(sale.total),sale).map(({account,cents})=>({account,debit:amount(cents),credit:"0.00"})),
-  ...sale.payments.map(p=>({account:paymentLedgerAccount(p),debit:"0.00",credit:p.amount.toFixed(2)})),
+  ...sale.payments.map(p=>({account:p.method==="CASH"&&cashRefundAccountId?treasuryLedgerAccount(cashRefundAccountId):paymentLedgerAccount(p),debit:"0.00",credit:p.amount.toFixed(2)})),
   ...(sale.paymentMethod==="CREDIT"?[{account:"1130",debit:"0.00",credit:sale.total.toFixed(2)}]:[]),
   ...(sale.items.length?[{account:"5101",debit:"0.00",credit:sale.costTotal.toFixed(2)},...(data.restock?
    [{account:"1201",debit:amount(Math.max(0,delta)),credit:amount(Math.max(0,-delta))},{account:"5102",debit:amount(Math.max(0,difference)),credit:amount(Math.max(0,-difference))}]
    :[{account:"5103",debit:sale.costTotal.toFixed(2),credit:"0.00"}])]:[]),
  ];
  await tx.journalEntry.create({data:{sourceKey:"cancel:"+cancellation.id,description:`${kind==="CORRECTION"?"Corrección":"Anulación"} de factura #${sale.number}: ${data.reason}`,createdById:actor.id,lines:{create:lines}}});
- await tx.auditEvent.create({data:{actorId:actor.id,action:"sale.cancel",entity:"SaleCancellation",entityId:cancellation.id,metadata:{saleId:sale.id,number:sale.number,kind,reason:data.reason,restock:data.restock,total:sale.total.toFixed(2),sessionId:data.sessionId}}});
+ await tx.auditEvent.create({data:{actorId:actor.id,action:"sale.cancel",entity:"SaleCancellation",entityId:cancellation.id,metadata:{saleId:sale.id,number:sale.number,kind,reason:data.reason,restock:data.restock,total:sale.total.toFixed(2),sessionId:data.sessionId,cashRefundAccountId:cashRefundAccountId??null}}});
  return cancellation;
 }
 async function ensureCash(tx:Tx,sessionId:string){if(await cashExpected(tx,sessionId)<0)throw new PosError("No hay efectivo suficiente en esta caja para la devolución. Revisa el dinero disponible o utiliza una caja propia con fondo suficiente.");}
@@ -82,7 +80,30 @@ async function settleCreditAdjustment(tx:Tx,actor:Principal,cancellationId:strin
  });
 }
 
-export async function cancelSale(db:PrismaClient,actor:Principal,input:unknown){const data=cancellationRequestSchema.parse(input);return db.$transaction(async tx=>{const context=await lockContext(tx,actor,data);if(context.previous){if(context.previous.kind!=="VOID")throw new PosError("La factura fue corregida.");return context.previous;}const result=await cancelInTransaction(tx,actor,data,context,"VOID");await settleCreditAdjustment(tx,actor,result.id,context.sale.customerId,context.collected,data);if(context.sale.paymentMethod!=="CREDIT")await ensureCash(tx,data.sessionId);return result;},{timeout:30000});}
+export async function cancelSale(db:PrismaClient,actor:Principal,input:unknown) {
+ const data=cancellationRequestSchema.parse(input);
+ return db.$transaction(async tx=>{
+  const context=await lockContext(tx,actor,data);
+  if(context.previous){
+   if(context.previous.kind!=="VOID")throw new PosError("La factura fue corregida.");
+   return context.previous;
+  }
+  const cash=context.sale.payments.filter(payment=>payment.method==="CASH").reduce((sum,payment)=>sum+units(payment.amount),0);
+  let cashRefundAccountId:string|undefined;
+  if(context.session.closedAt&&cash>0){
+   if(!data.cashRefundAccountId)throw new PosError("La caja original está cerrada. Selecciona el origen del efectivo en Tesorería.");
+   const account=await lockTreasuryAccount(tx,data.cashRefundAccountId);
+   if(account.kind!=="VAULT"&&account.kind!=="PETTY")throw new PosError("Selecciona una bóveda o caja chica.");
+   if(account.pettyLimit!==null&&cash>units(account.pettyLimit))throw new PosError("La devolución supera el límite de caja chica.");
+   if(await treasuryBalance(tx,account.id)<cash)throw new PosError("La cuenta de Tesorería no tiene efectivo suficiente para la devolución.");
+   cashRefundAccountId=account.id;
+  }
+  const result=await cancelInTransaction(tx,actor,data,context,"VOID",cashRefundAccountId);
+  await settleCreditAdjustment(tx,actor,result.id,context.sale.customerId,context.collected,data);
+  if(!context.session.closedAt&&cash>0)await ensureCash(tx,data.sessionId);
+  return result;
+ },{timeout:30000});
+}
 export async function correctSale(db:PrismaClient,actor:Principal,original:unknown,replacement:unknown){const data=cancellationRequestSchema.parse(original),saleData=saleSchema.parse(replacement);if(saleData.correctionOfId&&saleData.correctionOfId!==data.saleId)throw new PosError("La referencia de corrección no coincide.");saleData.correctionOfId=data.saleId;if(!data.restock||saleData.sessionId!==data.sessionId)throw new PosError("La corrección debe revertir el movimiento original y utilizar la misma caja para la nueva factura.");return db.$transaction(async tx=>{
  const context=await lockContext(tx,actor,data,true);if(context.previous){const previous=await tx.posSale.findUnique({where:{correctionOfId:data.saleId}});if(context.previous.kind==="CORRECTION"&&previous?.key===saleData.key&&previous.createdById===actor.id)return previous;throw new PosError("La factura ya fue anulada o corregida.");}
  // Same order as ordinary sales: company, products, then stock, all sorted.

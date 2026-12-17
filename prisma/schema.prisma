@@ -586,6 +586,9 @@ model Reservation {
   @@index([status, expiresAt])
 }
 model Customer {
+  documentType String?
+  documentNumber String? @unique
+  rnc String?
   creditSettlements CreditAdjustmentSettlement[]
   wholesale Boolean @default(false)
   sales PosSale[]

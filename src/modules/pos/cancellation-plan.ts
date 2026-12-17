@@ -6,6 +6,7 @@ export const cancellationRequestSchema=z.object({
   creditDisposition:z.enum(["REFUND","CUSTOMER_CREDIT"]).optional(),
   creditTreasuryAccountId:z.uuid().optional(),
   creditReference:z.string().trim().max(120).default(""),
+  cashRefundAccountId:z.uuid().optional(),
 });
 export const cancellationSchema=cancellationRequestSchema.extend({refunds:cancellationRequestSchema.shape.refunds.min(1)});
 export function returnPlan(current:{quantity:number;cost:string|null},item:{quantity:number;unitCost:string},restock:boolean){
