@@ -7,6 +7,8 @@ function csvCell(value:unknown) { let text=String(value??""); if(/^[\s]*[=+\-@]/
 export async function GET(request:Request) {
   try {
     const params=new URL(request.url).searchParams,type=params.get("type"),format=params.get("format")??"csv";if(!["csv","xlsx"].includes(format))return Response.json({error:"Formato no válido."},{status:400});let rows:unknown[][];let name:string;
+    const exporter=await requirePermission("admin.access");
+    if(exporter.blockedModules?.includes("imports"))throw new AccessError(403,"Tu usuario no tiene acceso a importar o exportar.");
     if(type==="stock-template" || type==="stock-template-full") {
       await requirePermission("inventory.manage","inventory");
       await requirePermission("inventory.manage","imports");

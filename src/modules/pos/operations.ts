@@ -1,4 +1,5 @@
 import {readCommercialItems,snapshotPrice} from "@/modules/commercial/domain";
+import {COST_READ} from "@/modules/identity/module-access";
 import {cashExpected} from "./cash-balance";
 import {treasuryBankDestination, paymentLedgerAccount, lockTreasuryAccount, postTreasuryEntry, treasuryBalance, treasuryLedgerAccount} from "./treasury";
 import {assertMinimumSale,reviewedMinimum} from "./price-floor";
@@ -248,8 +249,8 @@ export async function confirmSaleTransaction(tx:Tx,actor:Principal,data:ReturnTy
       const label=`${product.sku} · ${product.name}`;
       const approvedCost=approved?.items.find(item=>item.productId===product.id)?.approvedCost;
       const minimum=committed
-        ?assertMinimumSale(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label)
-        :reviewedMinimum(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label,approvedCost);
+        ?assertMinimumSale(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label,actor.permissions.includes(COST_READ))
+        :reviewedMinimum(priced.total,line.quantity,balance.averageCost,context.company.minimumMarkupPercent,product.minMarkupPercent,label,approvedCost,actor.permissions.includes(COST_READ));
       const price = units(priced.unitPrice), cost = units(balance.averageCost, 4);
       items.push({minimumUnitPrice:minimum.price,minimumMarkupPercent:minimum.markup,minimumExceptionApprovalId:approved&&priced.total<minimum.cents*line.quantity?data.approvalId:undefined,discountType:priced.discountType,discountUnitAmount:priced.discountUnitAmount,priceMode:priced.priceMode,discountPercent:priced.discountPercent,lineDiscount:amount(priced.discount), productId: product.id, sku: product.sku, name: product.name, quantity: line.quantity, unitPrice: amount(price), unitCost: amount(cost,4), lineTotal: amount(priced.total), costTotal: amount(extendedCost(cost,balance.onHand)-extendedCost(cost,balance.onHand-line.quantity)) });
     }

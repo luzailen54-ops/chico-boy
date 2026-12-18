@@ -1,0 +1,2 @@
+ALTER TABLE "User" ADD COLUMN "blockedModules" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "User" ADD COLUMN "costAccess" TEXT CHECK ("costAccess" IN ('ALLOW','DENY'));
