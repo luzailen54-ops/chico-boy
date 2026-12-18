@@ -1,11 +1,15 @@
 export const GUIDE_SHEET="Leyenda";
 export const GUIDE_MARKER="CHICO BOY · LEYENDA DE CAMPOS";
+export const PORTABLE_CATALOG_GUIDE="CATÁLOGO · LEYENDA DE CAMPOS";
 export type FieldGuide={meaning:string;requirement:string};
 const optional="Opcional; vacío conserva el valor actual.";
 export const FIELD_GUIDE:Record<string,FieldGuide>={
  "Código del producto":{meaning:"Identificador único del artículo. Conserva los ceros iniciales; no lo sustituyas por la descripción.",requirement:"Obligatorio para identificar el producto."},
  "Descripción del producto":{meaning:"Nombre comercial del artículo, de 2 a 160 caracteres. Ejemplo: Máquina de corte inalámbrica.",requirement:"Obligatorio solo para crear productos nuevos."},
  "Nombre":{meaning:"Nombre comercial del producto.",requirement:"Necesario para crear un producto en la importación de catálogo."},
+ "Nombre de la marca":{meaning:"Nombre visible de la marca en la empresa de origen. Se usa al buscar coincidencias o al crearla en destino.",requirement:optional},
+ "Nombre de la categoría":{meaning:"Nombre visible de la categoría en la empresa de origen. Se usa al buscar coincidencias o al crearla en destino.",requirement:optional},
+ "Versión de catálogo":{meaning:"Identifica la estructura del catálogo para transferirlo entre instalaciones.",requirement:"Conserva el valor exportado."},
  "Producto":{meaning:"Nombre del artículo al que pertenece el saldo exportado.",requirement:"Consulta; el código identifica el producto."},
  "Cantidad":{meaning:"Unidades físicas que deseas cargar. Sumar añade esta cantidad; Reemplazar la utiliza como existencia final. Vacío conserva el saldo; un cero escrito sí se procesa.",requirement:"Opcional. Indica unidades enteras solo si deseas cargar existencias."},
  "Costo unitario":{meaning:"Lo que cuesta una unidad en RD$, hasta cuatro decimales. No es el precio de venta. Sumar calcula costo promedio; Reemplazar usa el costo del archivo.",requirement:"Necesario al cargar cantidades positivas; no se exige al conservar existencias."},
@@ -24,8 +28,8 @@ export const FIELD_GUIDE:Record<string,FieldGuide>={
  "Disponible en catálogo":{meaning:"Sí/no. Controla la publicación pública, no la cantidad disponible. No oculta del POS. Los productos nuevos son visibles por defecto; los existentes conservan su valor si está vacío.",requirement:optional},
  "Visible":{meaning:"Sí/no. Publica u oculta en el catálogo público. La marca, categoría y producto también deben estar activos.",requirement:"Opcional en la importación de catálogo."},
  "Destacado":{meaning:"Sí/no. Destaca el artículo en el catálogo público. No lo publica ni activa por sí solo.",requirement:optional},
- "Marca":{meaning:"Fabricante, por ejemplo Wahl o Andis. En inventario es opcional; si no se conoce se utiliza Sin marca. Si la indicas, debe existir y coincidir por nombre o URL corta.",requirement:"Opcional en inventario; necesaria al crear desde la plantilla de catálogo."},
- "Categoría":{meaning:"Tipo de artículo, por ejemplo Máquinas o Cuchillas. En inventario puedes omitirla y activar organización automática; las propuestas se revisan antes de confirmar. Si la indicas, debe existir.",requirement:"Opcional en inventario; necesaria al crear desde la plantilla de catálogo."},
+ "Marca":{meaning:"Nombre o identificador de la marca. En la revisión del catálogo puedes crear las faltantes, asignar otra marca o dejar los productos como Sin marca.",requirement:"Inclúyela para los productos nuevos del catálogo. Opcional en inventario."},
+ "Categoría":{meaning:"Nombre o identificador de la categoría. En la revisión del catálogo puedes crear las faltantes, asignar otra categoría o dejar los productos como Sin categoría.",requirement:"Inclúyela para los productos nuevos del catálogo. Opcional en inventario."},
  "Precio promocional":{meaning:"Precio especial por unidad en RD$; no puede superar el regular. En inventario: vacío conserva y QUITAR elimina. En importación de catálogo: una columna relacionada con celda vacía elimina la promoción.",requirement:"Opcional; revisa la regla de vacío según el tipo de carga."},
  "Descripción corta":{meaning:"Resumen comercial de hasta 300 caracteres. En inventario, vacío conserva; en importación de catálogo una celda relacionada vacía borra el texto.",requirement:"Opcional."},
  "Descripción detallada":{meaning:"Información adicional, presentación o características, hasta 10.000 caracteres. Vacío conserva en inventario.",requirement:optional},

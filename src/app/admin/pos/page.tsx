@@ -1,3 +1,4 @@
+import {InvoiceActivity} from "./invoice-activity";
 import {CancellationFields} from "@/components/cancellation-fields";
 import {correctSaleAction} from "./ventas/[id]/anular/actions";
 import {returnPlan} from "@/modules/pos/cancellation-plan";
@@ -63,7 +64,7 @@ export default async function Pos({searchParams}:{searchParams:Promise<{error?:s
   }
  }
  const field="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3";
- return <>{original&&<p className="my-4 rounded-lg bg-amber-50 p-4 font-semibold">Factura #{original.number}. Cambia los datos necesarios y revisa la diferencia antes de guardar.</p>}<Link className="mb-4 inline-block text-teal-700" href="/admin/ventas">Buscar facturas →</Link><Link className="ml-5 mb-4 inline-block text-teal-700" href="/admin/compromisos">Cotizaciones y apartados →</Link><Link className="ml-5 mb-4 inline-block text-teal-700" href="/admin/compromisos/nuevo?kind=ORDER">Nuevo pedido provisional →</Link><div className="page-heading"><div><p className="eyebrow">VENTAS Y COBROS</p><h1>Punto de venta</h1><p>Todo listo para tu próxima venta.</p></div><span className="status-pill"><span/>{session?"Caja abierta":"Caja por abrir"}</span></div>{q.error&&<p role="alert" className="my-5 text-red-700">{q.error}</p>}{q.closed&&<p role="status" className="my-5 text-emerald-700">Caja cerrada. El arqueo está disponible en Reportes.</p>}
+ return <>{original&&<p className="my-4 rounded-lg bg-amber-50 p-4 font-semibold">Factura #{original.number}. Cambia los datos necesarios y revisa la diferencia antes de guardar.</p>}<Link className="mb-4 inline-block text-teal-700" href="/admin/ventas">Buscar facturas →</Link><Link className="ml-5 mb-4 inline-block text-teal-700" href="/admin/compromisos">Cotizaciones y apartados →</Link><Link className="ml-5 mb-4 inline-block text-teal-700" href="/admin/compromisos/nuevo?kind=ORDER">Nuevo pedido provisional →</Link><div className="page-heading"><div><p className="eyebrow">VENTAS Y COBROS</p><h1>Punto de venta</h1><p>Todo listo para tu próxima venta.</p></div><span className="status-pill"><span/>{session?"Caja abierta":"Caja por abrir"}</span></div>{q.error&&<p role="alert" className="my-5 text-red-700">{q.error}</p>}{q.closed&&<p role="status" className="my-5 text-emerald-700">Caja cerrada. El arqueo está disponible en Reportes.</p>}{!original&&<InvoiceActivity actor={actor}/>}
  {q.openingSaved&&<p role="status" className="my-5 text-emerald-700">Preparaciones de caja actualizadas.</p>}
  {!original&&<PrepareOpeningPanel actor={actor}/>}
  {original&&session&&correctionSessions.length>1&&<form className="my-5 flex flex-wrap items-end gap-3 rounded-lg border bg-white p-4">

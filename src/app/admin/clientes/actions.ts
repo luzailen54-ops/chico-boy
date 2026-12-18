@@ -2,7 +2,7 @@
 
 import {db} from "@/infrastructure/database";
 import {requirePermission} from "@/modules/identity/access";
-import {CUSTOMER_ARCHIVE_PERMISSION} from "@/modules/identity/policy";
+import {CUSTOMER_DELETE_PERMISSION} from "@/modules/identity/policy";
 import {z} from "zod";
 import {redirect} from "next/navigation";
 import {revalidatePath} from "next/cache";
@@ -46,7 +46,7 @@ export async function customerAction(form: FormData) {
       });
     } catch (cause) {
       error = cause && typeof cause === "object" && "code" in cause && cause.code === "P2002"
-        ? "Ya existe un cliente con ese documento. Busca el número también entre los archivados."
+        ? "Ya existe un cliente con ese documento. Busca el número en el listado de clientes."
         : "No se pudo guardar el cliente.";
     }
   }
@@ -59,18 +59,34 @@ export async function customerAction(form: FormData) {
   redirect("/admin/clientes?saved=1");
 }
 
-export async function setCustomerActive(form: FormData) {
-  const actor = await requirePermission(CUSTOMER_ARCHIVE_PERMISSION, "sales");
+export async function deleteCustomer(form: FormData) {
+  const actor = await requirePermission(CUSTOMER_DELETE_PERMISSION, "sales");
   const id = z.uuid().parse(form.get("id"));
-  const active = form.get("change") === "restore";
-  await db.$transaction(async tx => {
-    const changed = await tx.customer.updateMany({where: {id, active: !active}, data: {active}});
-    if (changed.count) {
+  const query = new URLSearchParams();
+  const search = String(form.get("q") ?? "").trim().slice(0, 150);
+  if (search) query.set("q", search);
+  let blocked = false;
+  try {
+    blocked = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${id} FOR UPDATE`;
+      const document = await tx.commercialDocument.findFirst({where: {customerId: id}, select: {id: true}});
+      if (document) return true;
+      const deleted = await tx.customer.deleteMany({where: {id}});
+      if (deleted.count === 0) return false;
       await tx.auditEvent.create({data: {
-        actorId: actor.id, action: active ? "customer.restore" : "customer.archive", entity: "Customer", entityId: id,
+        actorId: actor.id, action: "customer.delete", entity: "Customer", entityId: id,
       }});
-    }
-  });
+      return false;
+    });
+  } catch (error) {
+    if (!error || typeof error !== "object" || !("code" in error) || error.code !== "P2003") throw error;
+    blocked = true;
+  }
+  if (blocked) {
+    query.set("error", "No se puede eliminar este cliente porque tiene facturas, pedidos o documentos vinculados.");
+    redirect(`/admin/clientes?${query}`);
+  }
   refreshCustomers();
-  redirect(active ? "/admin/clientes?restored=1" : "/admin/clientes?archived=1");
+  query.set("deleted", "1");
+  redirect(`/admin/clientes?${query}`);
 }

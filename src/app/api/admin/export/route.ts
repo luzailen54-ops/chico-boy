@@ -20,7 +20,19 @@ export async function GET(request:Request) {
     } else {
       await requirePermission("catalog.read","catalog");const headers=["Código del producto","Nombre","Marca","Categoría","Precio regular","Precio promocional","URL","Descripción corta","Descripción","Activo","Visible","Destacado","Precio general 2","Mínimo sobre costo %"];
       if(type==="template"){rows=[headers];name="plantilla-productos";}
-      else if(type==="catalog") { const products=await db.product.findMany({include:{brand:true,category:true},orderBy:{sku:"asc"},take:10001});if(products.length>10000)return Response.json({error:"La exportación supera 10000 filas."},{status:413}); rows=[headers,...products.map(p=>[p.sku,p.name,p.brand.slug,p.category.slug,p.price.toFixed(2),p.promotionalPrice?.toFixed(2)??"",p.slug,p.shortDescription,p.description,p.active,p.visible,p.featured,p.retailPrice2?.toFixed(2)??"",p.minMarkupPercent?.toFixed(2)??""])];name="catalogo"; }
+      else if(type==="catalog") {
+        const products=await db.product.findMany({include:{brand:true,category:true},orderBy:{sku:"asc"},take:10001});
+        if(products.length>10000)return Response.json({error:"La exportación supera 10000 filas."},{status:413});
+        rows=[
+          [...headers,"Nombre de la marca","Nombre de la categoría","Versión de catálogo"],
+          ...products.map(p=>[
+            p.sku,p.name,p.brand.slug,p.category.slug,p.price.toFixed(2),p.promotionalPrice?.toFixed(2)??"",p.slug,
+            p.shortDescription,p.description,p.active,p.visible,p.featured,p.retailPrice2?.toFixed(2)??"",
+            p.minMarkupPercent?.toFixed(2)??"",p.brand.name,p.category.name,1,
+          ]),
+        ];
+        name="catalogo";
+      }
       else return Response.json({error:"Tipo no válido."},{status:400});
     }
     if(format==="xlsx"){const bytes=await exportWorkbook(rows,type??"");return new Response(new Uint8Array(bytes as ArrayBuffer),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":`attachment; filename="chico-boy-${name}.xlsx"`,"Cache-Control":"no-store"}});}

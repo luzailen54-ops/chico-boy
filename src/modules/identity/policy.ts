@@ -26,5 +26,5 @@ export function invoicePermissions(roles:string[],permissions:string[]){return p
 
 export const CASH_OPENING_PERMISSION = "cash.prepare";
 export const CASH_OPENING_MANAGER_ROLES = ["SUPERADMIN", "ADMIN", "SUPERVISOR"];
-export const CUSTOMER_ARCHIVE_PERMISSION = "customers.archive";
-export const CUSTOMER_ARCHIVE_ROLES = ["SUPERADMIN", "ADMIN", "SUPERVISOR"];
+export const CUSTOMER_DELETE_PERMISSION = "customers.delete";
+export const CUSTOMER_DELETE_ROLES = ["SUPERADMIN", "ADMIN", "SUPERVISOR"];
