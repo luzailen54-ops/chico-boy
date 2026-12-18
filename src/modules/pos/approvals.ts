@@ -29,7 +29,7 @@ export type PriceChanges={productId:string;price:string}[];
 export type ApprovalPayload={customer:string; items:ApprovalLine[]; shippingAmount?:string; repairAmount?:string; draft?:SaleDraft; adjustments?:PriceChanges};
 
 function approverWhere(locationId:string, excludedId?:string):Prisma.UserWhereInput {
- return {id:excludedId?{not:excludedId}:undefined,active:true,
+ return {id:excludedId?{not:excludedId}:undefined,active:true,NOT:{blockedModules:{has:"sales"}},
   roles:{some:{role:{key:{in:INVOICE_MANAGER_ROLES},permissions:{some:{permissionKey:"sales.approve"}}}}},
   OR:[{locations:{some:{locationId}}},{roles:{some:{role:{permissions:{some:{permissionKey:"inventory.all"}}}}}}],
  };

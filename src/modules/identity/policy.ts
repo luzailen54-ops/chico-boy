@@ -6,10 +6,21 @@ export const ROLE_DEFINITIONS = {
   INVENTORY_MANAGER: { name: "Encargado de inventario", permissions: ["admin.access", "catalog.read", "inventory.read", "inventory.manage"] },
   SUPERVISOR: { name: "Supervisor", permissions: ["admin.access","catalog.read","inventory.read","sales.use","sales.read","sales.cancel","sales.approve","sales.discount.manual","sales.price.manual","sales.wholesale.override","customers.manage"] },
   CASHIER: { name: "Cajero", permissions: ["admin.access", "catalog.read", "inventory.read", "sales.use"] },
-  ROUTE_SELLER: { name: "Vendedor de ruta", permissions: ["admin.access", "catalog.read", "inventory.read"] },
+  ROUTE_SELLER: { name: "Vendedor de ruta", permissions: ["admin.access", "routes.use"] },
   CREDIT_MANAGER: { name: "Encargado de créditos", permissions: ["admin.access", "catalog.read"] },
 } as const;
-export type Principal = { id: string; active: boolean; permissions: string[]; locationIds: string[] };
+export const ROUTES_MODULE = "routes";
+export const ROUTES_USE = "routes.use";
+export const ROUTES_MANAGE = "routes.manage";
+export const ROUTES_MANAGER_ROLES = ["SUPERADMIN", "ADMIN"];
+
+export function isRouteOnly(permissions:readonly string[]){
+  return permissions.includes(ROUTES_USE)&&!permissions.some(permission=>[
+    "inventory.read","inventory.manage","inventory.writeoff","catalog.manage","sales.use","customers.manage",
+    "orders.manage","imports.manage","reports.read","accounting.read","settings.manage","identity.manage",
+  ].includes(permission));
+}
+export type Principal = { id: string; active: boolean; permissions: string[]; locationIds: string[]; blockedModules?:string[] };
 export function assertAccess(principal: Principal | null, permission: string, options: { moduleEnabled?: boolean; locationId?: string } = {}) {
   if (!principal) throw new AccessError(401, "Debes iniciar sesión.");
   if (!principal.active || !principal.permissions.includes(permission) || options.moduleEnabled === false) {

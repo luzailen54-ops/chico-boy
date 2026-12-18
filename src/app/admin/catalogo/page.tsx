@@ -1,5 +1,6 @@
 import {ProductWorkspace} from "@/components/product-workspace";
 import {CatalogBulk} from "@/components/catalog-bulk";
+import {COST_READ} from "@/modules/identity/module-access";
 import {catalogSearch} from "@/modules/catalog/bulk";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
@@ -22,9 +23,9 @@ export default async function CatalogAdmin({ searchParams }: { searchParams: Pro
   {(!brands.length || !categories.length) ? <p className="mt-4 text-slate-500">Crea al menos una marca y una categoría para agregar productos.</p> : <form action={productAction} className="mt-6 grid gap-4 md:grid-cols-2" key={product?.id ?? "new"}>
     <input type="hidden" name="listQ" value={query.q??""}/><input type="hidden" name="listPage" value={window.page}/><input type="hidden" name="id" value={product?.id ?? ""}/>
     <label>Descripción / nombre del producto<input className={field} name="name" maxLength={160} defaultValue={product?.name} required/></label>
-    <label>Costo unitario de compra (RD$)<input className={field} name="purchaseCost" type="number" min="0" step="0.0001" defaultValue={product?.purchaseCost?.toString()} aria-describedby="purchase-cost-note"/>
+    {actor.permissions.includes(COST_READ)&&<label>Costo unitario de compra (RD$)<input className={field} name="purchaseCost" type="number" min="0" step="0.0001" defaultValue={product?.purchaseCost?.toString()} aria-describedby="purchase-cost-note"/>
      <small id="purchase-cost-note" className="mt-1 block text-slate-600">Se sugiere al recibir mercancía. El costo promedio se calcula al registrar la entrada.</small>
-    </label>
+    </label>}
     <label>Código del producto<input className={field} name="sku" maxLength={60} defaultValue={product?.sku} required/></label>
     <div className="self-center text-sm text-slate-600">{product?`URL pública: /producto/${product.slug}`:"La URL pública se genera a partir del nombre al guardar."}</div>
     <label>Precio general 1 (RD$)<input className={field} name="price" type="number" min="0" step="0.01" defaultValue={product?.price.toString()} required/></label>
