@@ -1,12 +1,12 @@
-import {GUIDE_SHEET,GUIDE_MARKER} from "./export-guide";
+import {GUIDE_SHEET,GUIDE_MARKER,PORTABLE_CATALOG_GUIDE} from "./export-guide";
 import ExcelJS from "exceljs";
 import { parse } from "csv-parse/sync";
 import * as yauzl from "yauzl";
 export const LIMITS = { bytes: 5 * 1024 * 1024, rows: 1000, columns: 40, cell: 10000, sheets: 10, expanded: 30 * 1024 * 1024 };
 export type SheetData = { name: string; headers: string[]; rows: { number: number; cells: string[] }[] };
 export type ImportSource = { fileName: string; sheets: SheetData[] };
-function sheet(name: string, records: string[][]): SheetData {
-  if(records.length > LIMITS.rows + 1) throw new Error("Máximo 1000 filas por hoja.");
+function sheet(name: string, records: string[][], rowLimit:number): SheetData {
+  if(records.length > rowLimit + 1) throw new Error(`Máximo ${rowLimit} filas por hoja.`);
   if(!records.length || !records[0].some(v => v.trim())) throw new Error("La primera fila debe contener encabezados.");
   const columns = Math.max(...records.map(r=>r.length)); if(columns > LIMITS.columns) throw new Error("Máximo 40 columnas.");
   if(records.some(r=>r.some(v=>v.length>LIMITS.cell))) throw new Error("Una celda supera 10000 caracteres.");
@@ -35,7 +35,7 @@ async function checkZip(bytes: Buffer) {
     zip.readEntry();
   }));
 }
-export async function parseImport(bytes: Buffer, fileName: string, delimiter: "," | ";" | "\t" | "auto" = "auto"): Promise<ImportSource> {
+export async function parseImport(bytes: Buffer, fileName: string, delimiter: "," | ";" | "\t" | "auto" = "auto", rowLimit=LIMITS.rows): Promise<ImportSource> {
   if(!bytes.length || bytes.length>LIMITS.bytes) throw new Error("El archivo debe pesar entre 1 byte y 5 MB.");
   const safeName = fileName.replace(/[\\/]/g,"_").slice(0,180);
   if(/\.csv$/i.test(fileName)) {
@@ -47,10 +47,10 @@ export async function parseImport(bytes: Buffer, fileName: string, delimiter: ",
       delimiter=candidates[0].d;
     }
     let records: string[][];
-    try { records=parse(text,{bom:true,delimiter,relax_column_count:true,skip_empty_lines:false,max_record_size:400000,to:LIMITS.rows+2}); } catch { throw new Error("CSV inválido. Revisa comillas y separador."); }
-    if(records.length>LIMITS.rows+1) throw new Error("Máximo 1000 filas por hoja. Elimina filas vacías sobrantes o divide el archivo.");
+    try { records=parse(text,{bom:true,delimiter,relax_column_count:true,skip_empty_lines:false,max_record_size:400000,to:rowLimit+2}); } catch { throw new Error("CSV inválido. Revisa comillas y separador."); }
+    if(records.length>rowLimit+1) throw new Error(`Máximo ${rowLimit} filas por hoja. Elimina filas vacías sobrantes o divide el archivo.`);
     while(records.length && records[records.length-1].every(v=>!v.trim())) records.pop();
-    return {fileName:safeName,sheets:[sheet("CSV",records)]};
+    return {fileName:safeName,sheets:[sheet("CSV",records,rowLimit)]};
   }
   if(!/\.xlsx$/i.test(fileName)) throw new Error("Usa .xlsx o .csv. Convierte los archivos .xls antiguos a .xlsx.");
   await checkZip(bytes);
@@ -58,9 +58,9 @@ export async function parseImport(bytes: Buffer, fileName: string, delimiter: ",
   if(workbook.worksheets.length>LIMITS.sheets) throw new Error("Máximo 10 hojas por archivo.");
   const sheets:SheetData[]=[];
   for(const ws of workbook.worksheets) {
-    if(ws.name===GUIDE_SHEET&&ws.getCell("A1").value===GUIDE_MARKER)continue;
+    if(ws.name===GUIDE_SHEET&&[GUIDE_MARKER,PORTABLE_CATALOG_GUIDE].some(marker=>ws.getCell("A1").value===marker))continue;
     if(!ws.actualRowCount)continue;
-    if(ws.rowCount>LIMITS.rows+1 || ws.columnCount>LIMITS.columns) throw new Error("Máximo 1000 filas y 40 columnas por hoja.");
+    if(ws.rowCount>rowLimit+1 || ws.columnCount>LIMITS.columns) throw new Error(`Máximo ${rowLimit} filas y 40 columnas por hoja.`);
     const records:string[][]=[];
     for(let r=1;r<=ws.rowCount;r++) {
       const row:string[]=[];
@@ -81,7 +81,7 @@ export async function parseImport(bytes: Buffer, fileName: string, delimiter: ",
       }
       records.push(row);
     }
-    sheets.push(sheet(ws.name,records));
+    sheets.push(sheet(ws.name,records,rowLimit));
   }
   if(!sheets.length) throw new Error("El Excel está vacío.");
   return {fileName:safeName,sheets};
