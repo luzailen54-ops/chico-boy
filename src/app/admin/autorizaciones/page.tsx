@@ -1,4 +1,5 @@
 import { db } from "@/infrastructure/database";
+import {COST_READ} from "@/modules/identity/module-access";
 import { requirePermission } from "@/modules/identity/access";
 import Link from "next/link";
 import { ListNavigation } from "@/components/list-navigation";
@@ -67,7 +68,7 @@ export default async function Approvals({searchParams}:{searchParams:Promise<{er
          <td className="p-2"><strong>{item.name??item.sku}</strong>{issues.length>0&&<p className="text-xs font-semibold text-amber-900">{issues.join(" · ")}</p>}</td>
          <td className="p-2">{item.quantity}</td><td className="p-2">RD$ {item.requestedUnitPrice??item.unitPrice}</td>
          <td className="p-2">{item.authorizedUnitPrice?`RD$ ${item.authorizedUnitPrice}`:"—"}</td>
-         <td className="p-2">{item.minimumPrice?`RD$ ${item.minimumPrice}`:"—"}</td>
+         <td className="p-2">{actor.permissions.includes(COST_READ)&&item.minimumPrice?`RD$ ${item.minimumPrice}`:"—"}</td>
          <td className="p-2">RD$ {item.lineTotal}</td>
          {canRespond&&<td className="p-2">{issues.length>0&&payload.draft&&<input type="number" name={`price_${item.productId}`} min="0.01" step="0.01" placeholder="Opcional" aria-label={`Precio ajustado para ${item.name}`} className="w-28 rounded border p-2"/>}</td>}
         </tr>;

@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/infrastructure/database";
 import { requirePermission } from "@/modules/identity/access";
+import {COST_READ} from "@/modules/identity/module-access";
 import { classificationSchema, productFormSchema } from "./validation";
 import { slugify } from "@/modules/imports/mapping";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
@@ -38,6 +39,7 @@ export class ProductConflict extends Error {}
 export async function saveProduct(input: unknown, image?: File) {
   const actor = await requirePermission("catalog.manage", "catalog");
   const { id, ...data } = productFormSchema.parse(input);
+  if(!actor.permissions.includes(COST_READ))delete data.purchaseCost;
   let upload: { storageKey: string; mimeType: string; sizeBytes: number } | undefined;
   if (image && image.size) {
     if(image.size > 5 * 1024 * 1024) throw new Error("La imagen debe pesar menos de 5 MB.");

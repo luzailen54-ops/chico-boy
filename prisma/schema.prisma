@@ -8,6 +8,8 @@ datasource db {
 }
 
 model User {
+  blockedModules String[] @default([])
+  costAccess String?
   id            String    @id @default(uuid())
   name          String
   email         String    @unique
@@ -21,6 +23,8 @@ model User {
   cashOpening   CashOpening?
   accounts      Account[]
   roles         UserRole[]
+  salesRoutes   SalesRouteAccess[]
+  routeSales    RouteSale[]
   locations     LocationAccess[]
   auditEvents   AuditEvent[]
   saleCancellations SaleCancellation[]
@@ -133,6 +137,7 @@ model Category {
   products Product[]
 }
 model Product {
+  routeProducts RouteProduct[]
   detailedFromId String? @unique
   detailedFrom Product? @relation("ProductDetails",fields:[detailedFromId],references:[id],onDelete:Restrict)
   detailedProduct Product? @relation("ProductDetails")
@@ -171,6 +176,58 @@ model Product {
   orderItems       OrderItem[]
   @@index([active, visible, categoryId])
   @@index([brandId])
+}
+
+model SalesRoute {
+  id String @id @default(uuid())
+  name String @unique
+  markupPercent Decimal @db.Decimal(6,2)
+  active Boolean @default(true)
+  products RouteProduct[]
+  users SalesRouteAccess[]
+  sales RouteSale[]
+}
+
+model RouteSale {
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  key String @unique
+  requestHash String
+  routeId String
+  route SalesRoute @relation(fields:[routeId], references:[id], onDelete:Restrict)
+  sellerId String
+  seller User @relation(fields:[sellerId], references:[id], onDelete:Restrict)
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Restrict)
+  customerName String
+  items Json
+  total Decimal @db.Decimal(14,2)
+  paid Decimal @db.Decimal(14,2)
+  paymentMethod String?
+  paymentReference String?
+  dueDate DateTime? @db.Date
+  createdAt DateTime @default(now())
+  @@index([routeId, createdAt])
+  @@index([customerId])
+}
+
+model SalesRouteAccess {
+  routeId String
+  route SalesRoute @relation(fields:[routeId], references:[id], onDelete:Cascade)
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  @@id([userId, routeId])
+  @@index([routeId])
+}
+
+model RouteProduct {
+  routeId String
+  route SalesRoute @relation(fields:[routeId],references:[id],onDelete:Restrict)
+  productId String
+  product Product @relation(fields:[productId],references:[id],onDelete:Restrict)
+  quantity Int @default(0)
+  routePrice Decimal? @db.Decimal(14,2)
+  @@id([routeId,productId])
 }
 model Tag {
   id       String @id @default(uuid())
@@ -586,6 +643,7 @@ model Reservation {
   @@index([status, expiresAt])
 }
 model Customer {
+  routeSales RouteSale[]
   documentType String?
   documentNumber String? @unique
   rnc String?
