@@ -16,9 +16,10 @@ it('acepta una excepción entre el costo y el mínimo solo con autorización par
 });
 it('el filtro de descuentos del día conserva la ubicación y excluye facturas anuladas',()=>{
  const actor={id:'cajero',active:true,permissions:['sales.use'],locationIds:['almacen']};
+ const owned={session:{register:{locationId:{in:['almacen']}}},createdById:'cajero'};
  expect(discountSalesWhere(actor,'2026-12-08')).toEqual({
   createdAt:{gte:new Date('2026-12-08T04:00:00Z'),lt:new Date('2026-12-09T04:00:00Z')},
-  cancellation:null,session:{register:{locationId:{in:['almacen']}}},createdById:'cajero',
+  cancellation:null,OR:[{...owned,correctionOfId:null},{correctionRoot:{original:owned}}],
  });
  const supervisor=discountSalesWhere({...actor,permissions:['sales.use','sales.read']},'2026-12-08');
  expect(supervisor).not.toHaveProperty('createdById');
@@ -51,6 +52,13 @@ it('la autorización solo corresponde al cajero, ticket y ubicación aprobados, 
 });
 it('rechaza costo desconocido y márgenes cero, negativos o fuera de rango',()=>{expect(()=>minimumSalePrice(null,'10')).toThrow('costo');for(const v of ['0','-1','1000.01','0.001'])expect(markupSchema.safeParse(v).success).toBe(false);expect(markupSchema.parse('10,25')).toBe('10.25');});
 const product={price:'150',promotionalPrice:null,retailPrice2:'130',wholesalePrice:'120',maxRetailDiscount:'100',maxWholesaleDiscount:'100',allowManualPrice:true};const access={wholesaleCustomer:false,wholesaleOverride:false,manualAllowed:false};
+it('registra una bonificación explícita como el descuento completo del precio regular',()=>{
+ const line={quantity:2,priceMode:"RETAIL",discountPercent:"0",complimentary:true};
+ expect(()=>priceLine(product,line,access)).toThrow("punto de venta");
+ expect(priceLine({...product,promotionalPrice:"125"},line,{...access,allowComplimentary:true}))
+  .toMatchObject({unitPrice:"150.00",discount:30000,total:0,discountUnitAmount:"150.00"});
+ expect(()=>priceLine(product,{...line,complimentary:false,discountPercent:"100"},access)).toThrow("mayor que cero");
+});
 it('general 2 usa su precio configurado y valida que exista',()=>{expect(priceLine(product,{quantity:1,priceMode:'RETAIL2',discountPercent:'0'},access)).toMatchObject({unitPrice:'130.00',priceMode:'RETAIL2'});expect(()=>priceLine({...product,retailPrice2:null},{quantity:1,priceMode:'RETAIL2',discountPercent:'0'},access)).toThrow('general 2');});
 it('el descuento aprobado no evita el mínimo, tampoco el precio manual autorizado',()=>{for(const line of [{quantity:1,priceMode:'RETAIL',discountPercent:'30'},{quantity:1,priceMode:'MANUAL',discountPercent:'0',manualPrice:'109.99'}]){const priced=priceLine(product,line,{...access,manualAllowed:true});expect(()=>assertMinimumSale(priced.total,1,'100','10')).toThrow('mínimo');}});
 it('manual exige permiso directo y un precio explícito',()=>{expect(()=>priceLine(product,{quantity:1,priceMode:'MANUAL',discountPercent:'0',manualPrice:'120'},access)).toThrow('permiso directo');expect(()=>priceLine(product,{quantity:1,priceMode:'MANUAL',discountPercent:'0'},{...access,manualAllowed:true})).toThrow('Indica');});

@@ -11,7 +11,10 @@ const config = {
       { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-    ] }];
+    ] }, {
+      source: "/ruta-cobros/index.html",
+      headers: [{key:"X-Frame-Options",value:"SAMEORIGIN"}],
+    }];
   },
 };
 export default config;

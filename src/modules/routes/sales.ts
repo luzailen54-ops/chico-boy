@@ -82,6 +82,11 @@ export async function issueRouteSale(db:PrismaClient,actor:Principal,input:unkno
       paymentMethod:paid>0?sale.method:null,paymentReference:paid>0&&sale.method==="TRANSFER"?sale.reference:null,
       dueDate:onCredit?new Date(sale.dueDate+"T00:00:00Z"):null,
     }});
+    await tx.salesRouteCustomer.upsert({
+      where:{routeId_customerId:{routeId:route.id,customerId:customer.id}},
+      create:{routeId:route.id,customerId:customer.id},
+      update:{},
+    });
     await tx.auditEvent.create({data:{
       actorId:actor.id,action:"routes.sale.issue",entity:"RouteSale",entityId:invoice.id,
       metadata:{routeId:route.id,number:invoice.number,total:amount(total),paid:amount(paid)},

@@ -1,6 +1,7 @@
 import {expect,it,vi} from "vitest";
 import type {PrismaClient} from "@/generated/client-commercial/client";
 import {issueRouteSale,routeScope,routeUnitPrice} from "@/modules/routes/sales";
+import {synchronizeCashCollection} from "@/modules/routes/collections";
 import type {Principal} from "@/modules/identity/policy";
 
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
@@ -26,6 +27,7 @@ function database(quantity=10){
       create:vi.fn(async({data}:{data:object})=>{invoice={id:id(6),number:1,...data};return invoice;}),
     },
     auditEvent:{create:vi.fn()},
+    salesRouteCustomer:{upsert:vi.fn()},
   };
   const db={$transaction:async(fn:(client:typeof tx)=>Promise<unknown>)=>fn(tx)} as unknown as PrismaClient;
   return {db,tx,available:()=>available};
@@ -57,4 +59,31 @@ it("leaves inventory and invoices untouched if the route, stock or price is unav
   await expect(issueRouteSale(db,seller,input)).rejects.toThrow("no está disponible para tu usuario");
   expect(tx.routeSale.create).not.toHaveBeenCalled();
   expect(tx.routeProduct.updateMany).not.toHaveBeenCalled();
+});
+
+it("applies each offline receipt once and preserves a concurrent overpayment for review",async()=>{
+  type Receipt={id:string;saleId:string;receivedById:string;amount:string;status:string;receivedAt:Date;reason:string|null};
+  const receipts=new Map<string,Receipt>();
+  const tx={
+    moduleSetting:{findUnique:async()=>({enabled:true})},
+    salesRoute:{findFirst:async()=>({id:id(3)})},
+    $queryRaw:vi.fn(),
+    routeSale:{findFirst:async()=>({id:id(6),total:"1500.00",paid:"500.00",dueDate:new Date("2099-01-01")})},
+    routeCollection:{
+      findUnique:async({where}:{where:{id:string}})=>receipts.get(where.id),
+      aggregate:async()=>({_sum:{amount:[...receipts.values()].filter(receipt=>receipt.status==="APPLIED")
+        .reduce((sum,receipt)=>sum+Number(receipt.amount),0).toFixed(2)}}),
+      create:async({data}:{data:Receipt})=>receipts.set(data.id,data),
+    },
+    auditEvent:{create:vi.fn()},
+  };
+  const db={$transaction:async(fn:(client:typeof tx)=>Promise<unknown>)=>fn(tx)} as unknown as PrismaClient;
+  const cash={id:id(10),saleId:id(6),routeId:id(3),operatorId:seller.id,cents:30000,receivedAt:"2026-12-18T12:30:00.000Z"};
+  expect(await synchronizeCashCollection(db,seller,cash)).toMatchObject({status:"APPLIED",balance:70000});
+  expect(await synchronizeCashCollection(db,seller,cash)).toMatchObject({status:"APPLIED",balance:70000});
+  expect(receipts.size).toBe(1);
+  expect(await synchronizeCashCollection(db,seller,{...cash,id:id(11),cents:80000})).toMatchObject({status:"REVIEW",balance:70000});
+  expect(receipts.size).toBe(2);
+  expect(receipts.get(id(11))?.amount).toBe("800.00");
+  await expect(synchronizeCashCollection(db,{...seller,id:id(99)},cash)).rejects.toThrow("Inicia sesión con el usuario");
 });

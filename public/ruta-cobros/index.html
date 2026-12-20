@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>Cobros de ruta</title>
+  <link rel="stylesheet" href="/ruta-cobros/app.css">
+  <script type="module" src="/ruta-cobros/app.js"></script>
+</head>
+<body>
+<main>
+  <a id="back" href="/admin/rutas/deudas">← Deudas de la ruta</a>
+  <h1>Deudas y cobros</h1>
+  <p id="connection"></p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <form id="unlock" hidden>
+    <h2>Actualizar la copia guardada</h2>
+    <p>Escribe la clave anterior una vez para recuperar los cobros que ya tenías guardados.</p>
+    <label for="password">Clave local</label>
+    <input id="password" type="password" autocomplete="off" minlength="8" maxlength="128" required>
+    <button id="unlock-button">Recuperar copia</button>
+  </form>
+  <section id="workspace" hidden>
+    <h2 id="route"></h2>
+    <p id="snapshot"></p>
+    <div class="actions">
+      <button id="sync" type="button">Sincronizar cobros</button>
+    </div>
+    <label for="search">Buscar deuda</label>
+    <input id="search" type="search" placeholder="Cliente o número de factura">
+    <p id="total"></p>
+    <ul id="debts"></ul>
+    <nav id="pages" class="actions" hidden aria-label="Paginación de deudas">
+      <button id="previous" type="button" class="secondary">Anterior</button>
+      <span id="page-number"></span>
+      <button id="next" type="button" class="secondary">Siguiente</button>
+    </nav>
+    <h2>Cobros de este dispositivo</h2>
+    <ul id="receipts"></ul>
+    <p><small>El recibo local queda pendiente hasta que el sistema confirme el cobro.</small></p>
+  </section>
+  <noscript>Activa JavaScript para preparar la ruta y registrar cobros.</noscript>
+</main>
+</body>
+</html>

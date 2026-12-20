@@ -24,6 +24,7 @@ COPY --from=pgtools /client/libpq.so.5 /usr/lib/x86_64-linux-gnu/libpq.so.5
 RUN mkdir -p /app/.local/backups /app/.local/imports /app/.local/media && chown -R node:node /app/.local
 COPY --from=builder --chown=node:node /app/.next-identidad/standalone ./
 COPY --from=builder --chown=node:node /app/.next-identidad/static ./.next-identidad/static
+COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=runtime-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/package.json /app/tsconfig.json ./
 COPY --from=builder --chown=node:node /app/prisma ./prisma

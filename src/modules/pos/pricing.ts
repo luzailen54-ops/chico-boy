@@ -5,7 +5,14 @@ export const percentSchema=z.string().refine(v=>/^\d{1,3}(?:[.,]\d{1,2})?$/.test
 export const moneySchema=z.string().refine(v=>{try{units(v);return true;}catch{return false;}},"Monto inválido: usa un importe no negativo con hasta dos decimales.");
 export const productPricingSchema=z.object({retailPrice2:moneySchema.nullable().optional(),minMarkupPercent:markupSchema.nullable().optional(),wholesalePrice:moneySchema.nullable().optional(),maxRetailDiscount:percentSchema.nullable().optional(),maxWholesaleDiscount:percentSchema.nullable().optional(),maxRetailDiscountAmount:moneySchema.nullable().optional(),maxWholesaleDiscountAmount:moneySchema.nullable().optional(),allowManualPrice:z.boolean().optional()});
 export type PricingProduct={retailPrice2?:unknown|null;price:unknown;promotionalPrice:unknown|null;wholesalePrice:unknown|null;maxRetailDiscount:unknown|null;maxWholesaleDiscount:unknown|null;maxRetailDiscountAmount?:unknown|null;maxWholesaleDiscountAmount?:unknown|null;allowManualPrice:boolean};
-export function priceLine(product:PricingProduct,line:{quantity:number;priceMode:string;discountPercent:string;discountType?:string;discountAmount?:string;manualPrice?:string|null;finalUnitPrice?:string},access:{wholesaleCustomer:boolean;wholesaleOverride:boolean;manualAllowed:boolean;discountOverride?:boolean;discountAllowed?:boolean}){
+export function priceLine(product:PricingProduct,line:{quantity:number;priceMode:string;discountPercent:string;discountType?:string;discountAmount?:string;manualPrice?:string|null;finalUnitPrice?:string;complimentary?:boolean},access:{wholesaleCustomer:boolean;wholesaleOverride:boolean;manualAllowed:boolean;discountOverride?:boolean;discountAllowed?:boolean;allowComplimentary?:boolean}){
+ if(line.complimentary){
+  if(!access.allowComplimentary)throw new PosError("La bonificación se registra desde el punto de venta.");
+  const regular=units(product.price),subtotal=regular*line.quantity;
+  if(regular<=0)throw new PosError("La bonificación requiere un precio regular mayor que cero.");
+  return {discountOverrideUsed:true,configuredDiscountLimit:0,unitPrice:amount(regular),subtotal,discount:subtotal,total:0,
+   discountPercent:"0.00",discountType:"AMOUNT",discountUnitAmount:amount(regular),priceMode:"RETAIL"};
+ }
  if(!["RETAIL","RETAIL2","WHOLESALE","MANUAL"].includes(line.priceMode))throw new PosError("Tarifa no válida.");
  if(line.priceMode==="RETAIL2"&&product.retailPrice2==null)throw new PosError("Este producto no tiene precio general 2 configurado.");
  const wholesale=line.priceMode==="WHOLESALE";
