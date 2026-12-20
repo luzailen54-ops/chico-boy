@@ -25,6 +25,7 @@ model User {
   roles         UserRole[]
   salesRoutes   SalesRouteAccess[]
   routeSales    RouteSale[]
+  routeCollections RouteCollection[]
   locations     LocationAccess[]
   auditEvents   AuditEvent[]
   saleCancellations SaleCancellation[]
@@ -186,6 +187,16 @@ model SalesRoute {
   products RouteProduct[]
   users SalesRouteAccess[]
   sales RouteSale[]
+  customers SalesRouteCustomer[]
+}
+
+model SalesRouteCustomer {
+  routeId String
+  route SalesRoute @relation(fields:[routeId], references:[id], onDelete:Cascade)
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  @@id([routeId,customerId])
+  @@index([customerId])
 }
 
 model RouteSale {
@@ -206,9 +217,24 @@ model RouteSale {
   paymentMethod String?
   paymentReference String?
   dueDate DateTime? @db.Date
+  collections RouteCollection[]
   createdAt DateTime @default(now())
   @@index([routeId, createdAt])
   @@index([customerId])
+}
+
+model RouteCollection {
+  id String @id
+  saleId String
+  sale RouteSale @relation(fields:[saleId], references:[id], onDelete:Restrict)
+  receivedById String
+  receivedBy User @relation(fields:[receivedById], references:[id], onDelete:Restrict)
+  amount Decimal @db.Decimal(14,2)
+  status String
+  receivedAt DateTime
+  synchronizedAt DateTime @default(now())
+  reason String?
+  @@index([saleId,status])
 }
 
 model SalesRouteAccess {
@@ -644,6 +670,7 @@ model Reservation {
 }
 model Customer {
   routeSales RouteSale[]
+  salesRoutes SalesRouteCustomer[]
   documentType String?
   documentNumber String? @unique
   rnc String?

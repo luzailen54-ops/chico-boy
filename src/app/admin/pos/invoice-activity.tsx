@@ -32,8 +32,10 @@ export async function InvoiceActivity({actor}:{actor:Principal}){
   ].sort((a,b)=>b.date.getTime()-a.date.getTime()).slice(0,5);
   if(entries.length===0)return null;
   const time=new Intl.DateTimeFormat("es-DO",{dateStyle:"short",timeStyle:"short",timeZone:"America/Santo_Domingo"});
-  return <section className="my-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
-    <h2 className="font-semibold">Cambios recientes en tus facturas</h2>
+  return <details className="my-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+    <summary className="cursor-pointer font-semibold text-slate-800">
+      Cambios recientes en tus facturas <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{entries.length}</span>
+    </summary>
     <ul className="mt-2 divide-y divide-amber-200">
       {entries.map(entry=><li key={entry.key} className="py-2">
         <Link className="font-medium text-teal-800 underline" href={`/admin/pos/ventas/${entry.sale.id}`}>Factura #{entry.sale.number}</Link>
@@ -43,5 +45,5 @@ export async function InvoiceActivity({actor}:{actor:Principal}){
         {entry.replacement&&<Link className="text-sm text-teal-800 underline" href={`/admin/pos/ventas/${entry.replacement.id}`}>Ver reemplazo #{entry.replacement.number}</Link>}
       </li>)}
     </ul>
-  </section>;
+  </details>;
 }

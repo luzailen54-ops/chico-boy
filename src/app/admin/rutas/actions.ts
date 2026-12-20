@@ -35,9 +35,9 @@ export async function createRoute(form:FormData){
       return route.id;
     });
   }catch(error){
-    redirect(`/admin/rutas?${new URLSearchParams({error:error instanceof PosError?error.message:"Revisa el nombre y el recargo. El nombre de la ruta debe ser único."})}`);
+    redirect(`/admin/rutas/inventario?${new URLSearchParams({error:error instanceof PosError?error.message:"Revisa el nombre y el recargo. El nombre de la ruta debe ser único."})}`);
   }
-  redirect(`/admin/rutas?route=${id}`);
+  redirect(`/admin/rutas/inventario?route=${id}`);
 }
 
 export async function countRouteProduct(form:FormData){
@@ -68,9 +68,9 @@ export async function countRouteProduct(form:FormData){
       }});
     });
   }catch(error){
-    redirect(`/admin/rutas?${new URLSearchParams({route:routeId,error:error instanceof PosError?error.message:"Revisa el producto, la cantidad, el precio y el motivo."})}`);
+    redirect(`/admin/rutas/inventario?${new URLSearchParams({route:routeId,error:error instanceof PosError?error.message:"Revisa el producto, la cantidad, el precio y el motivo."})}`);
   }
-  redirect(`/admin/rutas?${new URLSearchParams({route:routeId,saved:"1"})}`);
+  redirect(`/admin/rutas/inventario?${new URLSearchParams({route:routeId,saved:"1"})}`);
 }
 
 export async function registerRouteCustomer(
@@ -85,10 +85,12 @@ export async function registerRouteCustomer(
       if(!await tx.salesRoute.findFirst({where:{id:routeId,...routeScope(actor)},select:{id:true}}))throw new PosError("Selecciona una ruta asignada.");
       const {email,rnc,...fields}=input.data;
       const created=await tx.customer.create({data:{...fields,email:email||null,rnc:rnc||null},select:{id:true,name:true}});
+      await tx.salesRouteCustomer.create({data:{routeId,customerId:created.id}});
       await tx.auditEvent.create({data:{actorId:actor.id,action:"routes.customer.create",entity:"Customer",entityId:created.id,metadata:{routeId}}});
       return created;
     });
     revalidatePath("/admin/clientes");
+    revalidatePath("/admin/rutas/clientes");
     return {customer};
   }catch(error){
     if(error&&typeof error==="object"&&"code" in error&&error.code==="P2002")return {error:"Ese documento ya está registrado. Busca al cliente para usar su ficha."};

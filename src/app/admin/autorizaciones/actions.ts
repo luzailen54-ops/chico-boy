@@ -9,9 +9,9 @@ import {z} from "zod";
 import {INVOICE_MANAGER_ROLES} from "@/modules/identity/policy";
 import {moneySchema} from "@/modules/pos/pricing";
 
-export async function approverListAction(sessionId:string,includeSelf=false){
+export async function approverListAction(sessionId:string,includeSelf=false,adminOnly=false){
  const actor=await requirePermission("sales.use","sales");
- return availableApprovers(db,actor,sessionId,includeSelf===true);
+ return availableApprovers(db,actor,sessionId,includeSelf===true,adminOnly===true);
 }
 export async function requestApprovalAction(input:unknown,reason:string,recipient:string){
  try{

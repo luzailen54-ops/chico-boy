@@ -4,13 +4,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { approverListAction } from "../autorizaciones/actions";
 
 type Approver = { id:string; name:string; email:string; isSelf:boolean };
-export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose, onRequest, allowSelf=false, title="Este precio necesita autorización", description="Elige quién revisará el ticket." }: {
+export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose, onRequest, allowSelf=false, adminOnly=false, title="Este precio necesita autorización", description="Elige quién revisará el ticket." }: {
   open:boolean;
   sessionId:string;
   lines:{id:string;name:string;requested:string;minimum?:string|null}[];
   busy:boolean;
   message:string;
   allowSelf?:boolean;
+  adminOnly?:boolean;
   title?:string;
   description?:string;
   onClose:()=>void;
@@ -25,14 +26,14 @@ export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose,
     if(!dialog.current?.open)dialog.current?.showModal();
     let active=true;
     setListStatus("Cargando autorizadores…");
-    void approverListAction(sessionId,allowSelf).then(result=>{
+    void approverListAction(sessionId,allowSelf,adminOnly).then(result=>{
       if(!active)return;
       setUsers(result);
       setRecipient(previous=>result.some(user=>user.id===previous)?previous:result.find(user=>user.isSelf)?.id??"");
       setListStatus(result.length?"":"No hay autorizadores disponibles para esta caja.");
     }).catch(()=>{if(active){setUsers([]);setRecipient("");setListStatus("No se pudo consultar a los autorizadores.");}});
     return ()=>{active=false;};
-  },[open,sessionId,allowSelf]);
+  },[open,sessionId,allowSelf,adminOnly]);
   const self=users.some(user=>user.id===recipient&&user.isSelf);
   const atDevice=local||self;
   const filtered=users.filter(user=>user.id===recipient||`${user.name} ${user.email}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -56,7 +57,7 @@ export function ApprovalDialog({ open, sessionId, lines, busy, message, onClose,
     </ul>}
     <div className="mt-4 space-y-3">
       <label className="block text-sm">Buscar por nombre o correo<input type="search" autoComplete="off" className="mt-1 block w-full rounded-lg border p-2" value={search} onChange={event=>setSearch(event.target.value)} /></label>
-      <label className="block text-sm">Supervisor o administrador<select className="mt-1 block w-full rounded-lg border p-2" value={recipient} onChange={event=>setRecipient(event.target.value)}>
+      <label className="block text-sm">{adminOnly?"Administrador":"Supervisor o administrador"}<select className="mt-1 block w-full rounded-lg border p-2" value={recipient} onChange={event=>setRecipient(event.target.value)}>
         <option value="">Selecciona a una persona</option>
         {filtered.map(user=><option key={user.id} value={user.id}>{user.name} ({user.isSelf?"tú":user.email})</option>)}
       </select></label>

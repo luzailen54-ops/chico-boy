@@ -1,15 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import {useActionState,useState} from "react";
 import {SearchSelect} from "@/components/search-select";
 import {money} from "@/modules/pos/domain";
-import {issueRouteSaleAction,registerRouteCustomer} from "./actions";
+import {issueRouteSaleAction} from "./actions";
 
 type Product={id:string;sku:string;name:string;quantity:number;price:string};
 const input="mt-1 block w-full rounded-lg border bg-white p-2.5";
 
-export function RouteCheckout({routeId,requestKey,products}:{routeId:string;requestKey:string;products:Product[]}){
-  const [customerState,createCustomer,creating]=useActionState(registerRouteCustomer,{});
+export function RouteCheckout({routeId,requestKey,products,customer}:{routeId:string;requestKey:string;products:Product[];customer?:{id:string;name:string}}){
   const [saleState,issue,issuing]=useActionState(issueRouteSaleAction,{});
   const [key]=useState(requestKey);
   const [quantities,setQuantities]=useState<Record<string,string>>({});
@@ -30,28 +30,14 @@ export function RouteCheckout({routeId,requestKey,products}:{routeId:string;requ
 
   return <section className="my-6 space-y-4 rounded-xl border bg-white p-4">
     <h2 className="text-xl font-bold">Facturar entrega</h2>
-    <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer font-semibold text-teal-800">Registrar cliente</summary>
-      <form action={createCustomer} className="mt-3 grid gap-3 sm:grid-cols-2">
-        <input type="hidden" name="routeId" value={routeId}/>
-        <label>Nombre<input name="name" required minLength={2} maxLength={150} className={input}/></label>
-        <label>Teléfono<input name="phone" type="tel" maxLength={30} className={input}/></label>
-        <label>Tipo de documento<select name="documentType" className={input}><option value="CEDULA">Cédula</option><option value="PASAPORTE">Pasaporte</option><option value="OTRO">Otro documento</option></select></label>
-        <label>Número de documento<input name="documentNumber" required maxLength={60} className={input}/></label>
-        <label>Correo (opcional)<input name="email" type="email" className={input}/></label>
-        <label>RNC (opcional)<input name="rnc" inputMode="numeric" maxLength={30} className={input}/></label>
-        <button disabled={creating} className="rounded-lg border border-teal-700 p-2 font-semibold text-teal-800">{creating?"Guardando…":"Guardar cliente"}</button>
-        {customerState.error&&<p role="alert" className="text-sm text-red-700">{customerState.error}</p>}
-        {customerState.customer&&<p role="status" className="text-sm text-teal-800">{customerState.customer.name} quedó seleccionado para la factura.</p>}
-      </form>
-    </details>
+    <Link className="inline-block text-sm font-semibold text-teal-800 underline" href={`/admin/rutas/clientes?route=${routeId}`}>Registrar cliente en la ruta</Link>
     <form action={issue} className="space-y-4">
       <input type="hidden" name="key" value={key}/>
       <input type="hidden" name="routeId" value={routeId}/>
       <input type="hidden" name="items" value={JSON.stringify(items)}/>
       <p className="font-medium">Cliente de la factura</p>
-      <SearchSelect key={customerState.customer?.id??"customer"} name="customerId" type="route-customers" label="cliente"
-        initial={customerState.customer?[customerState.customer]:[]} value={customerState.customer?.id} required/>
+      <SearchSelect name="customerId" type="route-customers" label="cliente"
+        initial={customer?[customer]:[]} value={customer?.id} required/>
       <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
         <label>Buscar producto<input type="search" value={search} onKeyDown={event=>{if(event.key==="Enter")event.preventDefault();}} onChange={event=>setSearch(event.target.value)} placeholder="Nombre o código" className={input}/></label>
         <label>Producto entregado<select value={productId} onChange={event=>setProductId(event.target.value)} className={input}>

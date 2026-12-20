@@ -16,7 +16,7 @@ export async function pricingContext(tx:Tx,data:ReturnType<typeof saleSchema.par
  const customer=data.customerId?await tx.customer.findUnique({where:{id:data.customerId}}):null;
  if(data.customerId&&!customer?.active)throw new PosError("Cliente inactivo o no disponible.");
  const products=await tx.product.findMany({where:{id:{in:data.items.map(i=>i.productId)}},orderBy:{id:"asc"}});
- const fingerprint=createHash("sha256").update(JSON.stringify({correctionOfId:data.correctionOfId??null,minimumMarkupPercent:company.minimumMarkupPercent.toFixed(2),sessionId:data.sessionId,key:data.key,customerId:data.customerId??null,customerName:data.customerName,wholesale:customer?.wholesale??false,discount:data.discount,shippingAmount:data.shippingAmount,repairAmount:data.repairAmount,items:[...data.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>({productId:i.productId,quantity:i.quantity,priceMode:i.priceMode,discountPercent:i.discountPercent,discountType:i.discountType,discountAmount:i.discountAmount,manualPrice:i.manualPrice??null,finalUnitPrice:i.finalUnitPrice??null})),products:products.map(p=>({id:p.id,updatedAt:p.updatedAt.toISOString()}))})).digest("hex");
+ const fingerprint=createHash("sha256").update(JSON.stringify({correctionOfId:data.correctionOfId??null,minimumMarkupPercent:company.minimumMarkupPercent.toFixed(2),sessionId:data.sessionId,key:data.key,customerId:data.customerId??null,customerName:data.customerName,wholesale:customer?.wholesale??false,discount:data.discount,shippingAmount:data.shippingAmount,repairAmount:data.repairAmount,items:[...data.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>({productId:i.productId,quantity:i.quantity,priceMode:i.priceMode,discountPercent:i.discountPercent,discountType:i.discountType,discountAmount:i.discountAmount,manualPrice:i.manualPrice??null,finalUnitPrice:i.finalUnitPrice??null,...(i.complimentary?{complimentary:true}:{})})),products:products.map(p=>({id:p.id,updatedAt:p.updatedAt.toISOString()}))})).digest("hex");
  return {customer,products,fingerprint,company};
 }
 type SaleDraft=ReturnType<typeof saleSchema.parse>;
@@ -28,19 +28,19 @@ type ApprovalLine=SaleDraft["items"][number]&{
 export type PriceChanges={productId:string;price:string}[];
 export type ApprovalPayload={customer:string; items:ApprovalLine[]; shippingAmount?:string; repairAmount?:string; draft?:SaleDraft; adjustments?:PriceChanges};
 
-function approverWhere(locationId:string, excludedId?:string):Prisma.UserWhereInput {
+function approverWhere(locationId:string, excludedId?:string,adminOnly=false):Prisma.UserWhereInput {
  return {id:excludedId?{not:excludedId}:undefined,active:true,NOT:{blockedModules:{has:"sales"}},
-  roles:{some:{role:{key:{in:INVOICE_MANAGER_ROLES},permissions:{some:{permissionKey:"sales.approve"}}}}},
+  roles:{some:{role:{key:{in:adminOnly?["ADMIN","SUPERADMIN"]:INVOICE_MANAGER_ROLES},permissions:{some:{permissionKey:"sales.approve"}}}}},
   OR:[{locations:{some:{locationId}}},{roles:{some:{role:{permissions:{some:{permissionKey:"inventory.all"}}}}}}],
  };
 }
 
-export async function availableApprovers(db:PrismaClient,actor:Principal,sessionId:string,includeSelf=false) {
+export async function availableApprovers(db:PrismaClient,actor:Principal,sessionId:string,includeSelf=false,adminOnly=false) {
  const session=await db.cashSession.findFirst({where:{id:sessionId,closedAt:null,register:{active:true}},include:{register:true}});
  if(!session)throw new PosError("La caja no está disponible.");
  assertAccess(actor,"sales.use",{locationId:session.register.locationId});
  if(session.openedById!==actor.id)assertAccess(actor,"sales.cancel",{locationId:session.register.locationId});
- const users=await db.user.findMany({where:approverWhere(session.register.locationId,includeSelf?undefined:actor.id),select:{id:true,name:true,email:true},orderBy:[{name:"asc"},{id:"asc"}]});
+ const users=await db.user.findMany({where:approverWhere(session.register.locationId,includeSelf?undefined:actor.id,adminOnly),select:{id:true,name:true,email:true},orderBy:[{name:"asc"},{id:"asc"}]});
  return users.map(user=>({...user,isSelf:user.id===actor.id}));
 }
 
@@ -57,17 +57,18 @@ async function inspectDraft(tx:Tx,data:SaleDraft,locationId:string,context:Await
    ?returnPlan({quantity:balance?.onHand??0,cost:balance?.averageCost?.toFixed(4)??null},{quantity:returned.quantity,unitCost:returned.unitCost.toFixed(4)},true).cost
    :balance?.averageCost?.toFixed(4);
   if(cost==null)throw new PosError(product.sku+": falta el costo del producto.");
-  const priced=priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:true,manualAllowed:requesterPermissions.includes("sales.price.manual"),discountAllowed:true,discountOverride:true});
+  const priced=priceLine(product,line,{wholesaleCustomer:context.customer?.wholesale??false,wholesaleOverride:true,manualAllowed:requesterPermissions.includes("sales.price.manual"),discountAllowed:true,discountOverride:true,allowComplimentary:true});
   const minimum=minimumSalePrice(cost,context.company.minimumMarkupPercent,product.minMarkupPercent);
   const below=priced.total<minimum.cents*line.quantity;
-  reviewedMinimum(priced.total,line.quantity,cost,context.company.minimumMarkupPercent,product.minMarkupPercent,product.sku,cost);
+  if(!line.complimentary)reviewedMinimum(priced.total,line.quantity,cost,context.company.minimumMarkupPercent,product.minMarkupPercent,product.sku,cost);
   const issues:string[]=[];
   if(line.priceMode==="WHOLESALE"&&!context.customer?.wholesale&&!requesterPermissions.includes("sales.wholesale.override"))issues.push("Excepción mayorista");
-  if(below)issues.push("Por debajo del mínimo");
+  if(line.complimentary)issues.push("Producto bonificado al 100 %");
+  else if(below)issues.push("Por debajo del mínimo");
   items.push({...line,name:product.name,sku:product.sku,unitPrice:priced.unitPrice,lineTotal:amount(priced.total),
    requestedUnitPrice:(priced.total/line.quantity/100).toFixed(2),
    authorizedUnitPrice:minimum.price,
-   minimumPrice:minimum.price,approvedCost:below?cost:undefined,issues,
+   minimumPrice:minimum.price,approvedCost:below||line.complimentary?cost:undefined,issues,
    configuredDiscountLimit:amount(priced.configuredDiscountLimit),discountRequestedOverride:priced.discountOverrideUsed});
  }
  return {customer:context.customer?.name||data.customerName||"Consumidor",items,shippingAmount:data.shippingAmount,repairAmount:data.repairAmount};
@@ -90,6 +91,10 @@ export async function requestPriceApproval(db:PrismaClient,actor:Principal,input
    assertAccess(actor,"sales.cancel",{locationId});
   }
   if(assignedToId&&!await tx.user.findFirst({where:{AND:[{id:assignedToId},approverWhere(locationId)]},select:{id:true}}))throw new PosError("Elige un supervisor o administrador habilitado en esta ubicación.");
+  if(data.items.some(item=>item.complimentary)){
+   if(!assignedToId)throw new PosError("Selecciona un administrador para autorizar la bonificación.");
+   await requireBonusAdmin(tx,assignedToId);
+  }
   const lock="sale:"+data.key;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))::text`;
   if(await tx.posSale.findUnique({where:{key:data.key},select:{id:true}}))throw new PosError("Ya se cobró esta venta.");
@@ -129,6 +134,7 @@ export async function decidePriceApproval(db:PrismaClient,actor:Principal,id:str
    if(original.fingerprint!==fingerprint)throw new PosError("Cambió el precio o la configuración del ticket. Pide una nueva solicitud.");
    if(adjustments.some(change=>!payload.items.some(item=>item.productId===change.productId&&item.issues.length)))throw new PosError("Solo puedes ajustar las líneas resaltadas.");
    const updatedDraft=adjustDraftPrices(draft,adjustments);
+   if(draft.items.some(item=>item.complimentary))await requireBonusAdmin(tx,actor.id);
    const context=adjustments.length?await pricingContext(tx,updatedDraft):original;
    const requester=await tx.user.findUniqueOrThrow({where:{id:request.requestedById},include:{roles:{include:{role:{include:{permissions:true}}}}}});
    if(!requester.active)throw new PosError("El usuario que solicitó la autorización está inactivo.");
@@ -149,7 +155,7 @@ export function adjustDraftPrices(draft:SaleDraft,adjustments:PriceChanges):Sale
   const price=prices.get(item.productId);
   if(price===undefined)return item;
   if(item.priceMode==="MANUAL")return {...item,manualPrice:price,discountPercent:"0",discountAmount:"0",finalUnitPrice:undefined};
-  return {...item,discountPercent:"0",discountAmount:"0",discountType:"AMOUNT",finalUnitPrice:price};
+  return {...item,complimentary:undefined,discountPercent:"0",discountAmount:"0",discountType:"AMOUNT",finalUnitPrice:price};
  })};
 }
 
@@ -182,5 +188,11 @@ export async function validateApproval(tx:Tx,actor:Principal,id:string|undefined
  const approval=await tx.priceApproval.findUnique({where:{id}});
  if(!approval||!["APPROVED","ADJUSTED"].includes(approval.status)||approval.usedAt||approval.requestedById!==actor.id||approval.locationId!==locationId||approval.fingerprint!==fingerprint||approval.expiresAt<=new Date()||!approval.approvedById)throw new PosError("La autorización no corresponde a este ticket, venció o ya fue utilizada. Solicita otra.");
  await authorizedActor(tx,approval.approvedById,approval,true);
- return approval.payload as unknown as ApprovalPayload;
+ const payload=approval.payload as unknown as ApprovalPayload;
+ if(payload.items.some(item=>item.complimentary))await requireBonusAdmin(tx,approval.approvedById);
+ return payload;
+}
+
+async function requireBonusAdmin(tx:Tx,id:string){
+ if(!await tx.userRole.count({where:{userId:id,role:{key:{in:["ADMIN","SUPERADMIN"]}}}}))throw new PosError("Solo un administrador puede autorizar productos bonificados.");
 }
