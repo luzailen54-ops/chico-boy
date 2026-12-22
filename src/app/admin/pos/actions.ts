@@ -63,7 +63,10 @@ export async function saleAction(form:FormData) {
 export async function receiptAction(form:FormData) {
   try{
     const actor=await requirePermission("inventory.manage","inventory");
-    await receiveGoods(db,actor,{...Object.fromEntries(form),items:JSON.parse(String(form.get("items"))),
+    const id=z.uuid().safeParse(form.get("supplierId"));
+    const supplier=id.success?await db.supplier.findUnique({where:{id:id.data},select:{id:true,name:true}}):null;
+    if(!supplier)throw new PosError("Selecciona un proveedor registrado.");
+    await receiveGoods(db,actor,{...Object.fromEntries(form),supplier:supplier.name,supplierId:supplier.id,items:JSON.parse(String(form.get("items"))),
       paymentParts:form.get("paymentParts")?JSON.parse(String(form.get("paymentParts"))):undefined});
   }catch(e){return {error:message(e)};}
   refresh();redirect("/admin/entradas?saved=1");

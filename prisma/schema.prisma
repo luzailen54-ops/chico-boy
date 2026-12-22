@@ -500,7 +500,19 @@ model PosSaleItem {
   costTotal Decimal @db.Decimal(14, 2)
   @@index([productId])
 }
+model Supplier {
+  id String @id @default(uuid())
+  name String
+  nameKey String @unique
+  phone String?
+  email String?
+  rnc String?
+  receipts GoodsReceipt[]
+}
+
 model GoodsReceipt {
+  supplierId String?
+  supplierRecord Supplier? @relation(fields:[supplierId],references:[id],onDelete:Restrict)
   paymentTerms String @default("CREDIT")
   dueDate DateTime? @db.Date
   supplierPayments SupplierPayment[]
@@ -515,6 +527,7 @@ model GoodsReceipt {
   total Decimal @db.Decimal(14, 2)
   items GoodsReceiptItem[]
   @@index([createdAt])
+  @@index([supplierId])
 }
 model SupplierPayment {
   treasuryAccountId String?

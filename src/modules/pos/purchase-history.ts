@@ -20,6 +20,34 @@ export async function lastReceiptCosts(actor:Principal,productIds:string[]){
   return new Map(rows.map(row=>[row.productId,row.unitCost.toFixed(4)]));
 }
 
+export async function suggestedReceiptCosts(actor:Principal,products:{id:string;purchaseCost:Prisma.Decimal|null}[],locationId?:string){
+  const ids=products.map(product=>product.id);
+  const locationAllowed=locationId&&(actor.permissions.includes("inventory.all")||actor.locationIds.includes(locationId));
+  const [latest,balances]=await Promise.all([
+    lastReceiptCosts(actor,ids),
+    ids.length?db.stockBalance.findMany({
+      where:{productId:{in:ids},averageCost:{not:null},
+        ...(actor.permissions.includes("inventory.all")?{}:{locationId:{in:actor.locationIds}})},
+      select:{productId:true,locationId:true,averageCost:true},
+    }):[],
+  ]);
+  const local=new Map<string,string>();
+  const byProduct=new Map<string,Set<string>>();
+  for(const balance of balances){
+    if(balance.averageCost===null)continue;
+    const cost=balance.averageCost.toFixed(4);
+    if(locationAllowed&&balance.locationId===locationId)local.set(balance.productId,cost);
+    const costs=byProduct.get(balance.productId)??new Set<string>();
+    costs.add(cost);
+    byProduct.set(balance.productId,costs);
+  }
+  return new Map(products.map(product=>{
+    const costs=byProduct.get(product.id);
+    const common=costs?.size===1?costs.values().next().value:undefined;
+    return [product.id,latest.get(product.id)??local.get(product.id)??product.purchaseCost?.toFixed(4)??common];
+  }));
+}
+
 export async function supplierCostHistory(actor:Principal,productId:string,supplier:string){
   const rows=await db.$queryRaw<{supplier:string;product:string;unitCost:Prisma.Decimal;createdAt:Date;sameSupplier:boolean}[]>`
     WITH latest_by_supplier AS (

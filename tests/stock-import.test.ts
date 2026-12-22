@@ -1,7 +1,25 @@
-import {describe,it,expect} from "vitest";
+import {describe,it,expect,vi} from "vitest";
 import {stockValues,stockMappingSchema,stockPrice,stockName,stockInput} from "@/modules/imports/stock";
 import {guessStockColumns} from "@/modules/imports/formats";
+import {suggestedReceiptCosts} from "@/modules/pos/purchase-history";
+const costQueries=vi.hoisted(()=>({receipts:vi.fn(),balances:vi.fn()}));
+vi.mock("@/infrastructure/database",()=>({db:{$queryRaw:costQueries.receipts,stockBalance:{findMany:costQueries.balances}}}));
 const cols={sku:0,quantity:1,cost:2};
+it("sugiere el costo de una existencia importada sin compras y conserva la prioridad de la compra histórica",async()=>{
+ const decimal=(value:string)=>({toFixed:()=>value});
+ costQueries.receipts.mockResolvedValue([{productId:"received",unitCost:decimal("125.0000")}]);
+ costQueries.balances.mockResolvedValue([
+  {productId:"imported",locationId:"shop",averageCost:decimal("400.2500")},
+  {productId:"received",locationId:"shop",averageCost:decimal("120.0000")},
+ ]);
+ const actor={id:"warehouse-user",active:true,permissions:["inventory.manage"],locationIds:["shop"]};
+ const result=await suggestedReceiptCosts(actor,[
+  {id:"imported",purchaseCost:null},{id:"received",purchaseCost:null},
+ ],"shop");
+ expect(result.get("imported")).toBe("400.2500");
+ expect(result.get("received")).toBe("125.0000");
+ expect(costQueries.balances).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({locationId:{in:["shop"]}})}));
+});
 describe("Migración de existencias",()=>{
  it("conserva ceros del SKU y normaliza el código",()=>expect(stockValues([" 001-abc ","7","12,3456"],cols)).toEqual({sku:"001-ABC",quantity:7,cost:"12.3456",value:"86.42"}));
  it("permite filas en cero sin costo y costos reales de cero",()=>{expect(stockValues(["A","0",""],cols).quantity).toBe(0);expect(stockValues(["A","1","0"],cols).cost).toBe("0.0000");});
