@@ -17,5 +17,5 @@ export async function supplierPaymentAction(_state:{error:string},form: FormData
   } catch (error) {
     return {error:error instanceof PosError?error.message:"No se pudo registrar el pago. Revisa los importes y las cuentas."};
   }
-  redirect("/admin/entradas?saved=1&pending=1#entradas-registradas");
+  redirect("/admin/contabilidad/cuentas-por-pagar?saved=1");
 }

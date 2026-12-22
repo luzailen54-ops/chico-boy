@@ -54,7 +54,7 @@ const supplierPayments = z.array(z.object({
   treasuryAccountId:z.preprocess(value=>value===""?undefined:value,z.uuid().optional()),
 })).min(1).max(10);
 export const receiptSchema = z.object({
-  key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150),
+  key: z.uuid(), locationId: z.string().min(1), supplier: z.string().trim().min(1).max(150),supplierId:z.uuid().optional(),
   reference: z.string().trim().min(1).max(150), items: itemsSchema,
   paymentTerms: z.enum(["CREDIT", "IMMEDIATE"]).default("CREDIT"),
   dueDate: z.preprocess(value => value === "" ? undefined : value, z.iso.date().optional()),
